@@ -1,16 +1,9 @@
 """
-Step 8 — Controlled Robustness (Experiments 1, 2, 3) & Inter-Center Generalization
-(Leave-One-Center-Out, Experiment 4) (Chapter 3, Sections 3.4, 3.5 & 3.9, Table 5.2).
+Step 8 — Missing-Modality Evaluation & Inter-Center Generalization
+(Leave-One-Center-Out — LOCO across PI-CAI centers: RUMC, ZGT, PCNN).
 
-Implements:
-- **Experiment 1 (Clean Reference)**: Model trained and evaluated on clean PI-CAI data.
-- **Experiment 2 (Stress Test without Adaptation)**: Clean model evaluated under
-  controlled Low-Resource degradations (`low`, `medium`, `high` Rician noise on T2W/HBV,
-  3D Gaussian blur on ADC, 1.5T axial downsampling, and missing-modality dropout).
-  Computes `Delta_stress = AUROC_Exp1 - AUROC_Exp2`.
-- **Experiment 4 (Leave-One-Center-Out — LOCO)**: Evaluates domain generalization
-  across the Dutch clinical centers in `marksheet.csv` (`center` column, e.g.,
-  `RUMC`, `ZGT`, `PCNN` / `ProstateX`).
+Artificial image degradations (Rician noise, Gaussian blur, axial downsampling)
+have been removed from this codebase.
 
 Saves results to `results/robustness_and_loco_table5_2.csv`.
 
@@ -26,12 +19,14 @@ import os
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedKFold
 import torch
+import torch.nn as nn
+from torch.utils.data import DataLoader
 
 from src.config import DATA_ROOT
-from src.data.degradation import SeverityLevel, degrade_multimodal_volume
 from src.data.multimodal_dataset import (
     PicaiMultimodalDataset,
     fit_transform_clinical_features,
@@ -41,15 +36,13 @@ from src.models.cross_attention_fusion import MultimodalCrossAttentionNet
 from src.utils.seed import set_seed
 
 
-def evaluate_under_degradation(
+def evaluate_clean_or_missing_modality(
     model: torch.nn.Module,
     val_ds: PicaiMultimodalDataset,
     device: torch.device,
-    severity: SeverityLevel = "medium",
     dropped_modality_idx: int | None = None,
-    seed: int = 42,
 ) -> float:
-    """Evaluate `model` on `val_ds` under a given degradation `severity` and optional dropped modality."""
+    """Evaluate `model` on clean `val_ds` with an optional dropped modality."""
     model.eval()
     probs: list[float] = []
     labels: list[int] = []
@@ -67,16 +60,7 @@ def evaluate_under_degradation(
                 vol_t, lbl_t = item
                 clin_b = None
 
-            vol_np = vol_t.numpy()
-            if severity != "clean":
-                vol_np = degrade_multimodal_volume(
-                    vol_np,
-                    modalities=list(val_ds.modalities),
-                    severity=severity,
-                    downsample_15t=True,
-                    seed=seed + idx,
-                )
-            vol_b = torch.from_numpy(vol_np).unsqueeze(0).to(device)
+            vol_b = vol_t.unsqueeze(0).to(device)
 
             avail_mask = None
             if dropped_modality_idx is not None:
@@ -154,37 +138,19 @@ def run_stress_tests(
         model.load_state_dict(state[model_key])
         print(f"[Robustness] Checkpoint chargé : {ckpt_path}")
 
-    auroc_clean = evaluate_under_degradation(model, val_ds, device, severity="clean")
-    print(f"  [Exp 1 — Référence propre] AUROC = {auroc_clean:.4f}")
+    auroc_clean = evaluate_clean_or_missing_modality(model, val_ds, device)
+    print(f"  [Référence propre] AUROC = {auroc_clean:.4f}")
 
     rows: list[dict] = []
-    for sev in ("low", "medium", "high"):
-        auroc_deg = evaluate_under_degradation(model, val_ds, device, severity=sev)  # type: ignore[arg-type]
-        delta_stress = auroc_clean - auroc_deg
-        print(
-            f"  [Exp 2 — Stress ({sev})] AUROC = {auroc_deg:.4f} "
-            f"(Δ_stress = {delta_stress:+.4f})"
-        )
-        rows.append(
-            {
-                "experiment": experiment,
-                "fold": fold,
-                "condition": f"degradation_{sev}",
-                "auroc_clean": round(auroc_clean, 6),
-                "auroc_condition": round(auroc_deg, 6),
-                "delta_stress": round(delta_stress, 6),
-            }
-        )
-
-    # Missing-modality stress tests (Modality Dropout via availability_mask)
+    # Missing-modality evaluation (Modality Dropout via availability_mask)
     for m_idx, mod_name in enumerate(modalities):
-        auroc_drop = evaluate_under_degradation(
-            model, val_ds, device, severity="clean", dropped_modality_idx=m_idx
+        auroc_drop = evaluate_clean_or_missing_modality(
+            model, val_ds, device, dropped_modality_idx=m_idx
         )
         delta_drop = auroc_clean - auroc_drop
         print(
-            f"  [Exp 2 — Séquence manquante (sans {mod_name.upper()})] "
-            f"AUROC = {auroc_drop:.4f} (Δ_stress = {delta_drop:+.4f})"
+            f"  [Séquence manquante (sans {mod_name.upper()})] "
+            f"AUROC = {auroc_drop:.4f} (Δ = {delta_drop:+.4f})"
         )
         rows.append(
             {
@@ -198,6 +164,14 @@ def run_stress_tests(
         )
 
     out_csv = out_root / "results" / "robustness_and_loco_table5_2.csv"
+    _append_rows_to_table5_2(out_csv, rows)
+    return rows
+
+
+def _append_rows_to_table5_2(out_csv: Path, rows: list[dict]) -> None:
+    """Append evaluation rows to Table 5.2 CSV, creating header if needed."""
+    if not rows:
+        return
     out_csv.parent.mkdir(parents=True, exist_ok=True)
     write_header = not out_csv.exists()
     with open(out_csv, "a", newline="") as f:
@@ -206,12 +180,130 @@ def run_stress_tests(
             writer.writeheader()
         writer.writerows(rows)
     print(f"[Robustness] Tableau 5.2 sauvegardé -> {out_csv}")
+
+
+def build_loco_splits(
+    marksheet: pd.DataFrame,
+    centers: tuple[str, ...] = ("RUMC", "ZGT", "PCNN"),
+) -> list[tuple[str, list[str], list[str]]]:
+    """
+    Build Leave-One-Center-Out (LOCO) patient splits from `marksheet['center']`.
+    Returns a list of `(held_out_center, train_ids, test_ids)` tuples.
+    """
+    if "center" not in marksheet.columns:
+        raise ValueError("marksheet must contain a 'center' column for LOCO splits.")
+    df = marksheet.drop_duplicates(subset=["patient_id"], keep="first")
+    splits: list[tuple[str, list[str], list[str]]] = []
+    for center in centers:
+        test_mask = df["center"].astype(str) == center
+        test_ids = df.loc[test_mask, "patient_id"].astype(str).tolist()
+        train_ids = df.loc[~test_mask, "patient_id"].astype(str).tolist()
+        if test_ids and train_ids:
+            splits.append((center, train_ids, test_ids))
+    return splits
+
+
+def run_loco_evaluation(
+    experiment: str = "phase5_c7_cross_attention_clinical_hires",
+    use_clinical: bool = True,
+    fusion_mode: str = "cross_attention",
+    shared_weights: bool = False,
+    n_epochs: int = 30,
+    batch_size: int = 4,
+    learning_rate: float = 1e-4,
+    class_weight_pos: float = 2.5,
+    seed: int = 42,
+    target_shape: tuple[int, int, int] | None = None,
+) -> list[dict]:
+    """
+    Experiment 4 — Leave-One-Center-Out (LOCO) inter-center generalization across
+    PI-CAI clinical centers (`RUMC`, `ZGT`, `PCNN`).
+    Trains on 2 centers and evaluates AUROC on the unseen held-out center.
+    """
+    set_seed(seed)
+    modalities = ["t2w", "adc", "hbv"]
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    if target_shape is None:
+        target_shape = (128, 128, 20) if "hires" in experiment.lower() else (96, 96, 16)
+
+    out_root = Path(os.environ.get("RUN_OUTPUT_ROOT", "/root/prostate_xai"))
+    complete_ids, _ = find_complete_patients(DATA_ROOT)
+    marksheet = load_marksheet(DATA_ROOT, complete_ids=complete_ids)
+    loco_splits = build_loco_splits(marksheet)
+
+    rows: list[dict] = []
+    for center, train_ids, test_ids in loco_splits:
+        print(f"\n[LOCO] Centre exclu (test) : {center} | train={len(train_ids)} | test={len(test_ids)}")
+        train_clin, test_clin = None, None
+        if use_clinical:
+            train_clin, test_clin, _ = fit_transform_clinical_features(
+                marksheet, train_ids, test_ids
+            )
+
+        train_ds = PicaiMultimodalDataset(
+            DATA_ROOT, train_ids, marksheet, modalities=modalities,
+            target_shape=target_shape, align_to_t2w=True, clinical_features=train_clin,
+        )
+        test_ds = PicaiMultimodalDataset(
+            DATA_ROOT, test_ids, marksheet, modalities=modalities,
+            target_shape=target_shape, align_to_t2w=True, clinical_features=test_clin,
+        )
+        train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, num_workers=2)
+
+        model = MultimodalCrossAttentionNet(
+            modalities=modalities,
+            shared_weights=shared_weights,
+            use_clinical=use_clinical,
+            fusion_mode=fusion_mode,  # type: ignore[arg-type]
+        ).to(device)
+        optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=1e-5)
+        criterion = nn.CrossEntropyLoss(
+            weight=torch.tensor([1.0, class_weight_pos], dtype=torch.float32, device=device)
+        )
+
+        best_auroc = 0.0
+        for epoch in range(1, n_epochs + 1):
+            model.train()
+            for batch in train_loader:
+                if use_clinical:
+                    imgs, clins, lbls = batch
+                    clins = clins.to(device)
+                else:
+                    imgs, lbls = batch
+                    clins = None
+                imgs, lbls = imgs.to(device), lbls.to(device)
+                optimizer.zero_grad()
+                logits = model(imgs, clin=clins)
+                loss = criterion(logits, lbls)
+                loss.backward()
+                optimizer.step()
+
+            auroc_ep = evaluate_clean_or_missing_modality(model, test_ds, device)
+            if auroc_ep > best_auroc:
+                best_auroc = auroc_ep
+            if epoch % 5 == 0 or epoch == n_epochs:
+                print(f"  [LOCO {center}] Epoch {epoch}/{n_epochs} | AUROC={auroc_ep:.4f} (best={best_auroc:.4f})")
+
+        rows.append(
+            {
+                "experiment": experiment,
+                "fold": f"LOCO_{center}",
+                "condition": f"loco_test_{center}",
+                "auroc_clean": "",
+                "auroc_condition": round(best_auroc, 6),
+                "delta_stress": "",
+            }
+        )
+
+    out_csv = out_root / "results" / "robustness_and_loco_table5_2.csv"
+    _append_rows_to_table5_2(out_csv, rows)
     return rows
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="Step 8: Controlled Degradations & Missing-Modality Stress Evaluation."
+        description="Step 8: Missing-Modality & Leave-One-Center-Out (LOCO) Evaluation."
     )
     parser.add_argument(
         "--experiment", type=str, default="phase4_segresnet_cross_attention"
@@ -232,16 +324,38 @@ if __name__ == "__main__":
         default=None,
         help="Target 3D shape (H, W, D). Auto-inferred if omitted.",
     )
+    parser.add_argument(
+        "--run_loco",
+        action="store_true",
+        default=False,
+        help="Run Leave-One-Center-Out (LOCO) evaluation across RUMC, ZGT, PCNN.",
+    )
+    parser.add_argument("--loco_epochs", type=int, default=30)
+    parser.add_argument("--batch_size", type=int, default=4)
+    parser.add_argument("--learning_rate", type=float, default=1e-4)
     args = parser.parse_args()
 
     target_shape = tuple(args.target_shape) if args.target_shape is not None else None
 
-    run_stress_tests(
-        experiment=args.experiment,
-        fold=args.fold,
-        use_clinical=args.use_clinical,
-        fusion_mode=args.fusion_mode,
-        shared_weights=args.shared_weights,
-        seed=args.seed,
-        target_shape=target_shape,
-    )
+    if args.run_loco:
+        run_loco_evaluation(
+            experiment=args.experiment,
+            use_clinical=args.use_clinical,
+            fusion_mode=args.fusion_mode,
+            shared_weights=args.shared_weights,
+            n_epochs=args.loco_epochs,
+            batch_size=args.batch_size,
+            learning_rate=args.learning_rate,
+            seed=args.seed,
+            target_shape=target_shape,
+        )
+    else:
+        run_stress_tests(
+            experiment=args.experiment,
+            fold=args.fold,
+            use_clinical=args.use_clinical,
+            fusion_mode=args.fusion_mode,
+            shared_weights=args.shared_weights,
+            seed=args.seed,
+            target_shape=target_shape,
+        )

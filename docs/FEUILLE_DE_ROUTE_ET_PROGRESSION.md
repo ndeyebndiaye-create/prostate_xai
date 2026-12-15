@@ -28,7 +28,7 @@
 - [ ] **Étape 5 — Exécution des Entraînements Phase 4 (Image seule) & Phase 5 (`C5`, `C6`, `C7` + Baselines Cliniques)** *(Prêt à lancer)*
 - [ ] **Étape 6 — Études d'Ablation, Métriques Cliniques Verrouillées & Calibration (`ECE`, `Brier`)**
 - [ ] **Étape 7 — Explicabilité Intégrée (`Grad-CAM++` 3D par modalité, `Pointing Accuracy`, Occlusion, `SHAP`) & Incertitude (`MC Dropout`)**
-- [ ] **Étape 8 — Robustesse aux Dégradations Contrôlées (Expériences 1 à 3) & Généralisation Inter-Centres (`Leave-One-Center-Out` : Expérience 4)**
+- [ ] **Étape 8 — Évaluation Séquences Manquantes (*Modality Dropout*) & Généralisation Inter-Centres (`Leave-One-Center-Out`)**
 
 ---
 
@@ -109,18 +109,12 @@ python3 -m src.training.train_cross_attention --config configs/phase5_c7_cross_a
 
 ---
 
-### Étape 8 : Robustesse aux Conditions Africaines à Ressources Limitées & Généralisation Inter-Centres (Sections 3.4, 3.5 & 3.9)
+### Étape 8 : Séquences Manquantes (*Modality Dropout*) & Généralisation Inter-Centres (Sections 3.5 & 3.9)
 
-1. **Pipeline de Dégradation Contrôlée $X' = g_\theta(X)$ (`src/data/degradation.py` — Section 3.4, p. 23-24)** :
-   - **Bruit Rician** sur `T2W` et `HBV` : niveaux $\alpha \in \{0.03 \text{ (faible)}, 0.06 \text{ (moyen)}, 0.10 \text{ (fort)}\} \times \sigma_\Omega$.
-   - **Flou gaussien 3D** sur `ADC` : $\sigma \in \{0.5, 1.0, 1.5\}$ voxel.
-   - **Sous-échantillonnage spatial axial** suivi de réinterpolation (simulation d'acquisition 1,5T à résolution réduite).
-   - **Modality Dropout** : suppression stochastique ou systématique d'une modalité avec injection explicite de `availability_mask` dans `MultimodalCrossAttentionNet`.
-2. **Protocole Expérimental Contrôlé (Section 3.9, p. 26-27)** :
-   - **Expérience 1 (Référence propre)** : entraînement et évaluation sur données PI-CAI propres.
-   - **Expérience 2 (Test de stress sans adaptation)** : modèle entraîné sur données propres, évalué sur données dégradées ($\Delta_{\text{stress}} = \text{AUC}_{\text{Exp1}} - \text{AUC}_{\text{Exp2}}$).
-   - **Expérience 3 (Adaptation au domaine)** : entraînement et évaluation avec dégradeur actif ($\Delta_{\text{adapt}} = \text{AUC}_{\text{Exp3}} - \text{AUC}_{\text{Exp2}}$ et $\Delta_{\text{recovery}}$).
-   - **Expérience 4 (Généralisation inter-centres — *Leave-One-Center-Out*, Section 3.5 & 3.9)** : entraînement sur 2 centres hollandais (ex. `RUMC + PCNN`) et test sur le 3e centre jamais vu (`ZGT`), avec permutation des rôles (utilisant la colonne `center` de `marksheet.csv`).
+1. **Modality Dropout (`availability_mask`)** :
+   - Suppression systématique d'une modalité (`T2W`, `ADC` ou `HBV`) avec injection explicite de `availability_mask` dans `MultimodalCrossAttentionNet`.
+2. **Généralisation inter-centres (*Leave-One-Center-Out*, Section 3.5 & 3.9)** :
+   - Entraînement sur 2 centres hollandais (ex. `RUMC + PCNN`) et test sur le 3e centre jamais vu (`ZGT`), avec permutation des rôles (utilisant la colonne `center` de `marksheet.csv`).
 
 ---
 

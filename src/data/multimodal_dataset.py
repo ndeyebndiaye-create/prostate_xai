@@ -100,8 +100,9 @@ class PicaiMultimodalDataset(Dataset):
         modalities: list[Modality] | None = None,
         target_shape: tuple[int, int, int] = (96, 96, 16),
         use_rclone_stream: bool = False,
-        align_to_t2w: bool = False,
+        align_to_t2w: bool = True,
         clinical_features: dict[str, np.ndarray] | None = None,
+        anterior_shift_px: int = 0,
     ):
         if modalities is None:
             modalities = list(_ALL_MODALITIES)
@@ -118,6 +119,7 @@ class PicaiMultimodalDataset(Dataset):
         self.use_rclone_stream = use_rclone_stream
         self.align_to_t2w = align_to_t2w
         self.clinical_features = clinical_features
+        self.anterior_shift_px = anterior_shift_px
         self.labels = marksheet.set_index("patient_id")["label"].to_dict()
 
     def __len__(self) -> int:
@@ -127,11 +129,17 @@ class PicaiMultimodalDataset(Dataset):
         patient_id = self.patient_ids[idx]
 
         ref_t2w_path: Path | None = None
-        if self.align_to_t2w and not self.use_rclone_stream:
+        if "t2w" in self.modalities and not self.use_rclone_stream:
             try:
                 ref_t2w_path = picai_image_path(self.data_root, patient_id, "t2w")
             except FileNotFoundError:
                 ref_t2w_path = None
+
+        if self.align_to_t2w and len(self.modalities) > 1 and "t2w" in self.modalities and not self.use_rclone_stream:
+            assert ref_t2w_path is not None, (
+                f"align_to_t2w=True requires a valid T2W sequence as spatial reference, "
+                f"but T2W was not found for patient {patient_id}"
+            )
 
         channels = []
         for modality in self.modalities:
@@ -141,6 +149,7 @@ class PicaiMultimodalDataset(Dataset):
                     self.target_shape,
                     modality=modality,
                     use_rclone_stream=True,
+                    anterior_shift_px=self.anterior_shift_px,
                 )
             else:
                 try:
@@ -150,6 +159,7 @@ class PicaiMultimodalDataset(Dataset):
                         path,
                         self.target_shape,
                         reference_path=ref_path,
+                        anterior_shift_px=self.anterior_shift_px,
                     )
                 except (FileNotFoundError, Exception):
                     arr = load_and_normalize_volume(
@@ -157,6 +167,7 @@ class PicaiMultimodalDataset(Dataset):
                         self.target_shape,
                         modality=modality,
                         use_rclone_stream=True,
+                        anterior_shift_px=self.anterior_shift_px,
                     )
             channels.append(arr)
 

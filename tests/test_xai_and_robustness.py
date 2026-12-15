@@ -1,10 +1,9 @@
 """
-Unit tests for Steps 6, 7, and 8 (Calibration, XAI, Uncertainty, and Low-Resource Degradations):
+Unit tests for Steps 6 and 7 (Calibration, XAI, and Uncertainty):
 - `src/utils/calibration_metrics.py` (sens90 threshold, Youden threshold, ECE, Brier)
 - `src/xai/gradcam3d.py` (per-modality 3D Grad-CAM++, Pointing Accuracy, Occlusion Fidelity)
 - `src/xai/shap_clinical.py` (exact Shapley values on the clinical branch logit + additivity check)
 - `src/xai/mc_dropout.py` (Monte Carlo Dropout + selective abstention curve)
-- `src/data/degradation.py` (Rician noise, 3D Gaussian blur, 1.5T axial downsampling)
 """
 
 from __future__ import annotations
@@ -12,12 +11,6 @@ from __future__ import annotations
 import numpy as np
 import torch
 
-from src.data.degradation import (
-    apply_axial_downsampling_3d,
-    apply_gaussian_blur_3d,
-    apply_rician_noise_3d,
-    degrade_multimodal_volume,
-)
 from src.models.cross_attention_fusion import MultimodalCrossAttentionNet
 from src.utils.calibration_metrics import (
     compute_clinical_and_calibration_metrics,
@@ -133,16 +126,43 @@ def test_mc_dropout_and_selective_abstention():
     assert curve[0]["n_retained"] == 6
 
 
-def test_degradation_operators_preserve_shape():
-    vol = np.random.randn(16, 32, 32).astype(np.float32)
-    r = apply_rician_noise_3d(vol, alpha=0.06)
-    b = apply_gaussian_blur_3d(vol, sigma=1.0)
-    d = apply_axial_downsampling_3d(vol, inplane_factor=2, slice_factor=2)
-    assert r.shape == vol.shape
-    assert b.shape == vol.shape
-    assert d.shape == vol.shape
+def test_build_loco_splits_and_lesion_mask_loader(tmp_path, monkeypatch):
+    import pandas as pd
+    import SimpleITK as sitk
 
-    m_vol = np.random.randn(3, 16, 32, 32).astype(np.float32)
-    for sev in ("clean", "low", "medium", "high"):
-        deg = degrade_multimodal_volume(m_vol, severity=sev)  # type: ignore[arg-type]
-        assert deg.shape == m_vol.shape
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    from scripts.run_robustness_and_loco import build_loco_splits
+    from scripts.run_xai_and_uncertainty import load_lesion_mask_resampled
+
+    df = pd.DataFrame(
+        [
+            {"patient_id": "1001", "center": "RUMC"},
+            {"patient_id": "1002", "center": "ZGT"},
+            {"patient_id": "1003", "center": "PCNN"},
+        ]
+    )
+    splits = build_loco_splits(df)
+    assert len(splits) == 3
+    for center, train_ids, test_ids in splits:
+        assert len(test_ids) == 1
+        assert len(train_ids) == 2
+        assert set(train_ids).isdisjoint(set(test_ids))
+
+    # Synthetic T2W reference and binary lesion mask
+    t2w_ref = tmp_path / "t2w.mha"
+    ref_img = sitk.Image([32, 32, 8], sitk.sitkFloat32)
+    ref_img.SetSpacing([0.5, 0.5, 3.0])
+    sitk.WriteImage(ref_img, str(t2w_ref))
+
+    mask_dir = tmp_path / "picai" / "picai_labels" / "csPCa_lesion_delineations" / "human_expert" / "resampled"
+    mask_dir.mkdir(parents=True)
+    mask_arr = np.zeros((8, 32, 32), dtype=np.uint8)
+    mask_arr[3:5, 14:18, 14:18] = 1
+    mask_img = sitk.GetImageFromArray(mask_arr)
+    mask_img.SetSpacing([0.5, 0.5, 3.0])
+    sitk.WriteImage(mask_img, str(mask_dir / "1001_1000001.nii.gz"))
+
+    loaded = load_lesion_mask_resampled(tmp_path, "1001", "human_expert", t2w_ref, (16, 16, 8))
+    assert loaded is not None
+    assert loaded.shape == (8, 16, 16)
+    assert loaded.sum() > 0
