@@ -25,6 +25,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+import SimpleITK as sitk
 from sklearn.model_selection import StratifiedKFold
 import torch
 from torch.utils.data import DataLoader
@@ -35,12 +36,14 @@ from src.data.multimodal_dataset import (
     PicaiMultimodalDataset,
     fit_transform_clinical_features,
 )
-from src.data.picai_paths import find_complete_patients, load_marksheet
+from src.data.picai_paths import find_complete_patients, load_marksheet, picai_image_path
+from src.data.preprocessing import center_crop_or_pad, resample_to_reference
 from src.models.cross_attention_fusion import MultimodalCrossAttentionNet
 from src.utils.seed import set_seed
 from src.xai.gradcam3d import (
     compute_occlusion_fidelity_drop,
     compute_per_modality_gradcam_pp_3d,
+    compute_pointing_accuracy,
 )
 from src.xai.mc_dropout import evaluate_selective_abstention, mc_dropout_predict
 from src.xai.shap_clinical import compute_exact_clinical_shap_on_logit
@@ -152,6 +155,35 @@ def _plot_abstention_curve(
     plt.close()
 
 
+def load_lesion_mask_resampled(
+    data_root: Path,
+    patient_id: str,
+    source: str,
+    t2w_ref_path: Path,
+    target_shape: tuple[int, int, int],
+) -> np.ndarray | None:
+    """
+    Load a PI-CAI lesion delineation mask (`human_expert` or `AI`), resample it onto
+    the patient's T2W physical grid with nearest-neighbor interpolation, and crop/pad
+    to `target_shape`. Returns a boolean/uint8 3D mask or None if unavailable.
+    """
+    sub_dir = "human_expert/resampled" if source == "human_expert" else "AI/Bosma22a"
+    mask_dir = data_root / "picai" / "picai_labels" / "csPCa_lesion_delineations" / sub_dir
+    if not mask_dir.exists():
+        return None
+    matches = sorted(mask_dir.glob(f"{patient_id}_*.nii.gz"))
+    if not matches or not t2w_ref_path.exists():
+        return None
+
+    mask_img = sitk.ReadImage(str(matches[0]))
+    ref_img = sitk.ReadImage(str(t2w_ref_path))
+    resampled = resample_to_reference(mask_img, ref_img, interpolator=sitk.sitkNearestNeighbor)
+    arr = sitk.GetArrayFromImage(resampled)
+    cropped = center_crop_or_pad(arr, target_shape)
+    binary = (cropped > 0).astype(np.uint8)
+    return binary if binary.any() else None
+
+
 def run_xai_pipeline(
     experiment: str = "phase4_segresnet_cross_attention",
     fold: int = 1,
@@ -226,8 +258,10 @@ def run_xai_pipeline(
     else:
         print(f"[XAI] Attention : {ckpt_path} non trouvé, exécution avec les poids courants.")
 
-    # 1. Grad-CAM++ 3D & Occlusion Fidelity + SHAP on top positive cases
+    # 1. Grad-CAM++ 3D & Occlusion Fidelity + Pointing Accuracy + SHAP on top positive cases
     occlusion_rows: list[dict[str, float]] = []
+    pointing_human_hits: list[bool] = []
+    pointing_ai_hits: list[bool] = []
     shap_rows: list[dict[str, float]] = []
     n_plotted = 0
 
@@ -254,6 +288,20 @@ def run_xai_pipeline(
         )
         drops = compute_occlusion_fidelity_drop(model, vol_b, heatmaps, clin=clin_b)
         occlusion_rows.append(drops)
+
+        t2w_ref_path = picai_image_path(DATA_ROOT, pid, "t2w")
+        t2w_cam = heatmaps.get("t2w")
+        if t2w_cam is not None:
+            human_mask = load_lesion_mask_resampled(
+                DATA_ROOT, pid, "human_expert", t2w_ref_path, target_shape
+            )
+            if human_mask is not None:
+                pointing_human_hits.append(compute_pointing_accuracy(t2w_cam, human_mask, tolerance_voxels=1))
+            ai_mask = load_lesion_mask_resampled(
+                DATA_ROOT, pid, "AI", t2w_ref_path, target_shape
+            )
+            if ai_mask is not None:
+                pointing_ai_hits.append(compute_pointing_accuracy(t2w_cam, ai_mask, tolerance_voxels=1))
 
         if n_plotted < 3:
             fig_path = Path("docs/xai_and_robustness_visuals") / f"xai_gradcam3d_{experiment}_patient{pid}.png"
@@ -321,21 +369,38 @@ def run_xai_pipeline(
         if occlusion_rows
         else 0.0
     )
+    pointing_acc_human = (
+        round(float(np.mean(pointing_human_hits)), 6) if pointing_human_hits else ""
+    )
+    pointing_acc_ai = (
+        round(float(np.mean(pointing_ai_hits)), 6) if pointing_ai_hits else ""
+    )
+    if pointing_human_hits:
+        print(f"[XAI] Pointing Accuracy (Human Expert, n={len(pointing_human_hits)}) = {pointing_acc_human:.4f}")
+    if pointing_ai_hits:
+        print(f"[XAI] Pointing Accuracy (AI Bosma22a, n={len(pointing_ai_hits)}) = {pointing_acc_ai:.4f}")
+
     row = {
         "experiment": experiment,
         "fold": fold,
         "n_xai_positive_cases": n_done,
         "mean_occlusion_drop_joint": round(mean_drop_joint, 6),
+        "pointing_acc_human_t2w": pointing_acc_human,
+        "pointing_acc_ai_t2w": pointing_acc_ai,
         "mc_auroc_T25_abst0": round(curves_by_T[25][0]["auroc_retained"], 6),
         "mc_auroc_T25_abst10": round(curves_by_T[25][2]["auroc_retained"], 6),
         "mc_auroc_T25_abst20": round(curves_by_T[25][4]["auroc_retained"], 6),
     }
-    write_header = not csv_out.exists()
-    with open(csv_out, "a", newline="") as f:
+    existing_rows: list[dict] = []
+    if csv_out.exists():
+        with open(csv_out, newline="") as f:
+            existing_rows = list(csv.DictReader(f))
+    existing_rows.append(row)
+    with open(csv_out, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(row.keys()))
-        if write_header:
-            writer.writeheader()
-        writer.writerow(row)
+        writer.writeheader()
+        for r in existing_rows:
+            writer.writerow({k: r.get(k, "") for k in row.keys()})
     print(f"[XAI] Résumé quantitatif sauvegardé -> {csv_out}")
 
 

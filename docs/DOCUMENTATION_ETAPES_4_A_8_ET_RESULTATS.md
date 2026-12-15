@@ -14,7 +14,7 @@
 4. [Étape 5.2 — Configurations Multimodales + Cliniques (`C5`, `C6`, `C7`)](#4-étape-52--configurations-multimodales--cliniques-c5-c6-c7)
 5. [Étape 6 — Métriques Cliniques Verrouillées (@ Sensibilité 90 % & Youden) et Calibration (`ECE`, `Brier`)](#5-étape-6--métriques-cliniques-verrouillées--sensibilité-90---youden-et-calibration-ece-brier)
 6. [Étape 7 — Explicabilité Intégrée (`Grad-CAM++ 3D` par Modalité, `SHAP` Exact sur Logit) & Incertitude (`MC Dropout`)](#6-étape-7--explicabilité-intégrée-grad-cam-3d-par-modalité-shap-exact-sur-logit--incertitude-mc-dropout)
-7. [Étape 8 — Robustesse aux Dégradations Africaines (`1.5T`, Bruit Rician, Flou ADC, Séquence Manquante)](#7-étape-8--robustesse-aux-dégradations-africaines-15t-bruit-rician-flou-adc-séquence-manquante)
+7. [Étape 8 — Évaluation Séquences Manquantes (*Modality Dropout*) & Généralisation Inter-Centres (LOCO)](#7-étape-8--évaluation-séquences-manquantes-modality-dropout--généralisation-inter-centres-loco)
 
 ---
 
@@ -36,8 +36,7 @@ Le tableau ci-dessous récapitule chaque fichier créé ou enrichi dans le dép�
 | `src/xai/shap_clinical.py` | Calcul **exact** des $2^4 = 16$ coalitions de Shapley (`SHAP`) sur le **logit positif** csPCa pour quantifier $\phi_{\text{âge}}, \phi_{\log(\text{PSA})}, \phi_{\text{PSAD}}, \phi_{\text{volume}}$ | Chap. 4, Sec. 4.6.2 (Éq. 4.6.2) |
 | `src/xai/mc_dropout.py` | Inférence stochastique **Monte Carlo Dropout** ($T \in \{10, 25, 50\}$ passes) + évaluation de la **règle d'abstention sélective** | Chap. 4, Sec. 4.7 |
 | `scripts/run_xai_and_uncertainty.py` | Pipeline exécutable complet pour l'Étape 7 (génère les visuels dans `docs/xai_and_robustness_visuals/` et le tableau `results/xai_and_uncertainty_summary.csv`) | Chap. 5, Tab. 5.3 |
-| `src/data/degradation.py` | Opérateur de dégradation contrôlée $X' = g_\theta(X)$ : **Bruit Rician 3D** ($\alpha \in \{0.03, 0.06, 0.10\}$ sur `T2W`/`HBV`), **Flou gaussien 3D** ($\sigma \in \{0.5, 1.0, 1.5\}$ sur `ADC`) et **Sous-échantillonnage axial 1,5T** | Chap. 3, Sec. 3.4 |
-| `scripts/run_robustness_and_loco.py` | Évaluation des tests de stress (Expérience 1 vs Expérience 2 + séquences manquantes) pour remplir le Tableau 5.2 | Chap. 3, Sec. 3.9 & Tab. 5.2 |
+| `scripts/run_robustness_and_loco.py` | Évaluation des séquences manquantes (*Modality Dropout* via `availability_mask`) et généralisation inter-centres (*Leave-One-Center-Out* — LOCO) pour remplir le Tableau 5.2 | Chap. 3, Sec. 3.5 & Tab. 5.2 |
 
 ---
 
@@ -200,19 +199,15 @@ python3 -m scripts.run_xai_and_uncertainty --experiment phase5_c7_cross_attentio
 
 ---
 
-## 7. Étape 8 — Robustesse aux Dégradations Africaines (`1.5T`, Bruit Rician, Flou ADC, Séquence Manquante)
+## 7. Étape 8 — Évaluation Séquences Manquantes (*Modality Dropout*) & Généralisation Inter-Centres (LOCO)
 
 ### 7.1 Commande d'Exécution
 ```bash
-python3 -m scripts.run_robustness_and_loco --experiment phase5_c7_cross_attention_clinical --use_clinical
+python3 -m scripts.run_robustness_and_loco --experiment phase5_c7_cross_attention_clinical_hires --use_clinical --run_loco
 ```
 
-### 7.2 Détail des Dégradations Simulées (`src/data/degradation.py`)
-Pour simuler les conditions d'acquisition d'hôpitaux d'Afrique subsaharienne équipés d'IRM 1,5T plus anciennes ou à protocole incomplet :
-1. **Bruit Rician 3D (`apply_rician_noise_3d`)** sur `T2W` et `HBV` :
-   $$I_{\text{bruité}} = \sqrt{(I + n_1)^2 + n_2^2}, \quad n_1, n_2 \sim \mathcal{N}(0, (\alpha \sigma_\Omega)^2)$$
-   avec 3 niveaux de sévérité : faible ($\alpha = 0,03$), moyen ($\alpha = 0,06$) et fort ($\alpha = 0,10$).
-2. **Flou Gaussien 3D séparable (`apply_gaussian_blur_3d`)** sur `ADC` : $\sigma \in \{0.5, 1.0, 1.5\}$ voxel.
-3. **Sous-échantillonnage axial 1,5T (`apply_axial_downsampling_3d`)** : réduction de la résolution spatiale d'un facteur 2 à 3 suivie d'une ré-interpolation trilinéaire.
-4. **Séquence IRM manquante (*Modality Dropout* via `availability_mask`)** : évaluation du modèle lorsque `T2W`, `ADC` ou `HBV` est totalement absent ($\text{mask}_m = 0$), le module `ModalityGating` redistribuant automatiquement la masse d'attention ($\text{softmax}$) sur les séquences restantes et la clinique.
-5. **Sortie** : `results/robustness_and_loco_table5_2.csv` (Tableau 5.2 du mémoire).
+### 7.2 Protocoles Évalués (`scripts/run_robustness_and_loco.py`)
+Les dégradations d'image artificielles ont été retirées du dépôt ; l'évaluation porte sur deux axes cliniques réels :
+1. **Séquence IRM manquante (*Modality Dropout* via `availability_mask`)** : évaluation du modèle lorsque `T2W`, `ADC` ou `HBV` est totalement absent ($\text{mask}_m = 0$), le module `ModalityGating` redistribuant automatiquement la masse d'attention ($\text{softmax}$) sur les séquences restantes et la clinique.
+2. **Généralisation inter-centres (*Leave-One-Center-Out* — LOCO)** : entraînement sur 2 centres hollandais de PI-CAI et évaluation sur le 3e centre jamais vu (`RUMC`, `ZGT`, `PCNN`).
+3. **Sortie** : `results/robustness_and_loco_table5_2.csv` (Tableau 5.2 du mémoire).

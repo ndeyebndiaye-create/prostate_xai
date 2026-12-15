@@ -187,10 +187,10 @@ def run_fusion_cv(
         log_fold_class_distribution([labels[i] for i in val_idx], fold_num, "val")
 
         train_ds = PicaiMultimodalDataset(
-            DATA_ROOT, train_ids, marksheet, modalities=modalities
+            DATA_ROOT, train_ids, marksheet, modalities=modalities, align_to_t2w=True
         )
         val_ds = PicaiMultimodalDataset(
-            DATA_ROOT, val_ids, marksheet, modalities=modalities
+            DATA_ROOT, val_ids, marksheet, modalities=modalities, align_to_t2w=True
         )
 
         train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, num_workers=4)

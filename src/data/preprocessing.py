@@ -98,11 +98,13 @@ def stream_volume_from_drive(
 def resample_to_reference(
     moving_img: sitk.Image,
     reference_img: sitk.Image,
+    interpolator: int = sitk.sitkLinear,
 ) -> sitk.Image:
     """
     Resample `moving_img` (e.g. ADC or HBV) onto the exact physical grid
     (origin, spacing, direction, size) of `reference_img` (T2W) using linear
-    interpolation, as specified in Chapter 3, Section 3.3.1 of the thesis.
+    interpolation (or nearest-neighbor for binary masks), as specified in
+    Chapter 3, Section 3.3.1 of the thesis.
     """
     same_size = moving_img.GetSize() == reference_img.GetSize()
     same_spacing = np.allclose(moving_img.GetSpacing(), reference_img.GetSpacing(), atol=1e-3)
@@ -115,7 +117,7 @@ def resample_to_reference(
         moving_img,
         reference_img,
         sitk.Transform(),
-        sitk.sitkLinear,
+        interpolator,
         0.0,
         moving_img.GetPixelID(),
     )
@@ -126,6 +128,7 @@ def _cached_load_and_normalize_local(
     path_str: str,
     target_shape: tuple[int, int, int],
     ref_path_str: str | None = None,
+    anterior_shift_px: int = 0,
 ) -> np.ndarray:
     """
     Cached local loader: reads .mha from disk, optionally resamples onto T2W
@@ -134,8 +137,9 @@ def _cached_load_and_normalize_local(
     all epochs, folds, and experiments (Phase 4, C5, C6, C7)!
     """
     align_tag = "alignedT2W" if (ref_path_str and ref_path_str != path_str) else "raw"
+    shift_tag = f"_shift{anterior_shift_px}" if anterior_shift_px != 0 else ""
     shape_tag = f"{target_shape[0]}x{target_shape[1]}x{target_shape[2]}"
-    cache_npy = Path(f"{path_str}.{align_tag}_{shape_tag}.npy")
+    cache_npy = Path(f"{path_str}.{align_tag}_{shape_tag}{shift_tag}.npy")
 
     if cache_npy.exists():
         try:
@@ -154,7 +158,7 @@ def _cached_load_and_normalize_local(
         mean, std = arr[mask].mean(), arr[mask].std()
         arr = (arr - mean) / (std + 1e-8)
     arr = np.clip(arr, -3.0, 3.0)
-    arr = center_crop_or_pad(arr, target_shape).astype(np.float32)
+    arr = center_crop_or_pad(arr, target_shape, anterior_shift_px=anterior_shift_px).astype(np.float32)
 
     try:
         np.save(cache_npy, arr)
@@ -170,6 +174,7 @@ def load_and_normalize_volume(
     use_rclone_stream: bool = False,
     rclone_remote: str = "gdrive_thesis:thesis_data",
     reference_path: Path | None = None,
+    anterior_shift_px: int = 0,
 ) -> np.ndarray:
     """
     Load a .mha volume (from local path or streamed directly from Google Drive in RAM),
@@ -186,7 +191,7 @@ def load_and_normalize_volume(
             mean, std = arr[mask].mean(), arr[mask].std()
             arr = (arr - mean) / (std + 1e-8)
         arr = np.clip(arr, -3.0, 3.0)
-        return center_crop_or_pad(arr, target_shape)
+        return center_crop_or_pad(arr, target_shape, anterior_shift_px=anterior_shift_px)
 
     path = Path(path_or_patient)
     if not path.exists():
@@ -198,11 +203,11 @@ def load_and_normalize_volume(
                 mean, std = arr[mask].mean(), arr[mask].std()
                 arr = (arr - mean) / (std + 1e-8)
             arr = np.clip(arr, -3.0, 3.0)
-            return center_crop_or_pad(arr, target_shape)
+            return center_crop_or_pad(arr, target_shape, anterior_shift_px=anterior_shift_px)
         raise FileNotFoundError(f"File not found locally at {path}")
 
     ref_str = str(reference_path) if reference_path is not None else None
-    return _cached_load_and_normalize_local(str(path), tuple(target_shape), ref_str).copy()
+    return _cached_load_and_normalize_local(str(path), tuple(target_shape), ref_str, anterior_shift_px).copy()
 
 
 def center_crop_or_pad(
