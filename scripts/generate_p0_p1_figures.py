@@ -28,17 +28,17 @@ FIG_DIR = REPO_ROOT / "docs" / "figures"
 FIG_DIR.mkdir(parents=True, exist_ok=True)
 
 PRETTY_LABELS = {
-    "phase1_hbv_only": "M3 — HBV seul (CNN 3D)",
-    "phase1_adc_only": "M2 — ADC seul (CNN 3D)",
-    "phase1_t2w_only": "M1 — T2W seul (CNN 3D)",
-    "fusion_simple": "M4 — Fusion précoce (CNN 3D)",
-    "phase4_segresnet_cross_attention": "M5 — SegResNet 3D + Cross-Attn (Img)",
-    "clinical_gboost": "M0 — GBoost (Clinique)",
-    "clinical_logreg": "M0 — LogReg (Clinique)",
+    "phase1_hbv_only": "M3 — HBV Only (3D CNN)",
+    "phase1_adc_only": "M2 — ADC Only (3D CNN)",
+    "phase1_t2w_only": "M1 — T2W Only (3D CNN)",
+    "fusion_simple": "M4 — Early Fusion (3D CNN)",
+    "phase4_segresnet_cross_attention": "M5 — 3D SegResNet + Cross-Attn (Image Only)",
+    "clinical_gboost": "M0 — GBoost (Clinical Only)",
+    "clinical_logreg": "M0 — LogReg (Clinical Only)",
     "clinical_only_mlp": "Diagnostic — ClinicalOnlyMLP",
-    "phase5_c5_concat_clinical": "M6 — C5 Concat (IRM + Clin)",
-    "phase5_c6_attention_clinical": "M7 — C6 Self-Attn (IRM + Clin)",
-    "phase5_c7_cross_attention_clinical": "M8 — C7 Cross-Attn (IRM + Clin)",
+    "phase5_c5_concat_clinical": "M6 — C5 Concat (MRI + Clinical)",
+    "phase5_c6_attention_clinical": "M7 — C6 Self-Attn (MRI + Clinical)",
+    "phase5_c7_cross_attention_clinical": "M8 — C7 Cross-Attn (MRI + Clinical)",
     "phase5_c7_cross_attention_clinical_hires": "M8 Hi-Res (128×128×20)",
     "phase5_c7_cross_attention_clinical_hires_moddrop": "M8 Hi-Res ModDrop (Anti-Collapse)",
 }
@@ -87,7 +87,7 @@ def fig1_oof_auroc_forest_plot() -> None:
         bsum = bdf[bdf["fold"].astype(str) == "summary"].drop_duplicates("experiment", keep="last")
         fold_means = dict(zip(bsum["experiment"], bsum["mean_auroc"].astype(float)))
 
-    fig, ax = plt.subplots(figsize=(11.5, 6.8))
+    fig, ax = plt.subplots(figsize=(11.8, 6.8))
     y = np.arange(len(oof))
 
     for i, row in oof.iterrows():
@@ -118,7 +118,7 @@ def fig1_oof_auroc_forest_plot() -> None:
                 edgecolors="#222222",
                 linewidths=1.2,
                 zorder=5,
-                label="Moyenne des 5 plis (baselines.csv)" if i == 0 else None,
+                label="5-Fold Mean AUROC (baselines.csv)" if i == 0 else None,
             )
         text_x = max(hi, fold_means.get(exp, hi)) + 0.008
         ax.text(
@@ -142,9 +142,9 @@ def fig1_oof_auroc_forest_plot() -> None:
 
     ax.set_yticks(y)
     ax.set_yticklabels([PRETTY_LABELS.get(e, e) for e in oof["experiment"]], fontsize=9.8, fontweight="bold")
-    ax.set_xlim(0.53, 0.885)
-    ax.set_xlabel("AUROC OOF agrégé (N = 1 180 patients) — IC 95 % Bootstrap stratifié (B = 2 000)")
-    ax.set_title("Comparaison OOF Agrégée vs Moyenne Inter-Plis : Écart de Calibration & Dominance Clinique")
+    ax.set_xlim(0.53, 0.89)
+    ax.set_xlabel("Pooled OOF AUROC (N = 1,180 patients) — Stratified Bootstrap 95% CI (B = 2,000)")
+    ax.set_title("Pooled OOF AUROC vs. 5-Fold Mean: Inter-Fold Calibration Shift & Clinical Dominance")
     ax.legend(loc="lower right", frameon=True, fontsize=9)
     plt.tight_layout()
     out = FIG_DIR / "p0_p1_oof_auroc_forest_plot.png"
@@ -171,9 +171,9 @@ def fig2_fair_op1_and_mlp_diagnostic() -> None:
     # Panel A: Fair OOF OP1 Sensitivity & Specificity
     x = np.arange(len(op1))
     w = 0.36
-    axes[0].bar(x - w / 2, op1["sensitivity"], w, label="Sensibilité @ OP1 (OOF)", color="#2b5c8f", edgecolor="black", alpha=0.88)
-    axes[0].bar(x + w / 2, op1["specificity"], w, label="Spécificité @ OP1 (OOF)", color="#1b9e77", edgecolor="black", alpha=0.88)
-    axes[0].axhline(0.90, color="#c0392b", linestyle="--", linewidth=1.4, label="Cible clinique Sensibilité = 90 %")
+    axes[0].bar(x - w / 2, op1["sensitivity"], w, label="Sensitivity @ OP1 (OOF)", color="#2b5c8f", edgecolor="black", alpha=0.88)
+    axes[0].bar(x + w / 2, op1["specificity"], w, label="Specificity @ OP1 (OOF)", color="#1b9e77", edgecolor="black", alpha=0.88)
+    axes[0].axhline(0.90, color="#c0392b", linestyle="--", linewidth=1.4, label="Clinical Target Sensitivity = 90%")
 
     for i, r in op1.iterrows():
         axes[0].text(i + w / 2, r["specificity"] + 0.015, f"{r['specificity']*100:.1f}%", ha="center", va="bottom", fontsize=7.8, fontweight="bold")
@@ -186,18 +186,18 @@ def fig2_fair_op1_and_mlp_diagnostic() -> None:
     axes[0].set_xticks(x)
     axes[0].set_xticklabels(short_names, rotation=32, ha="right", fontsize=8.5, fontweight="bold")
     axes[0].set_ylim(0.0, 1.08)
-    axes[0].set_ylabel("Score (Moyenne 5-Fold, protocole oof_other_folds)")
-    axes[0].set_title("A. OP1 Équitable (N = 1 180) — Anomalie GBoost Résolue (90.1 %)")
+    axes[0].set_ylabel("Score (5-Fold Mean, oof_other_folds protocol)")
+    axes[0].set_title("A. Fair OP1 Comparison (N = 1,180) — GBoost Anomaly Resolved (90.1%)")
     axes[0].legend(loc="upper right", fontsize=8.5, frameon=True)
 
     # Panel B: P0.3 MRI Collapse Diagnostic (Clinical-only vs Multimodal)
     diag_labels = [
-        "M0 LogReg\n(Clinique)",
+        "M0 LogReg\n(Clinical)",
         "ClinicalOnlyMLP\n(last_epoch)",
         "ClinicalOnlyMLP\n(best_epoch)",
-        "M8 Hi-Res\n(IRM + Clin)",
-        "M8 C7\n(IRM + Clin)",
-        "M7 C6\n(IRM + Clin)",
+        "M8 Hi-Res\n(MRI + Clin)",
+        "M8 C7\n(MRI + Clin)",
+        "M7 C6\n(MRI + Clin)",
     ]
     base_df = pd.read_csv(RESULTS_DIR / "baselines.csv")
     bsum = base_df[base_df["fold"].astype(str) == "summary"].drop_duplicates("experiment", keep="last").set_index("experiment")
@@ -222,7 +222,7 @@ def fig2_fair_op1_and_mlp_diagnostic() -> None:
         axes[1].text(bar.get_x() + bar.get_width() / 2, v + 0.0025, f"{v:.4f}", ha="center", va="bottom", fontsize=8.8, fontweight="bold")
 
     axes[1].annotate(
-        "+0.0115 biais\nbest_epoch sur val",
+        "+0.0115 optimism\n(best_epoch on val)",
         xy=(2, diag_vals[2]),
         xytext=(1.1, 0.786),
         arrowprops=dict(arrowstyle="->", color="#c0392b", lw=1.4),
@@ -234,8 +234,8 @@ def fig2_fair_op1_and_mlp_diagnostic() -> None:
     axes[1].set_xticks(xb)
     axes[1].set_xticklabels(diag_labels, fontsize=8.3, fontweight="bold", rotation=18, ha="right")
     axes[1].set_ylim(0.73, 0.802)
-    axes[1].set_ylabel("AUROC moyen 5-Fold (N = 1 180)")
-    axes[1].set_title("B. Diagnostic P0.3 : Collapse IRM & Biais best_epoch")
+    axes[1].set_ylabel("5-Fold Mean AUROC (N = 1,180)")
+    axes[1].set_title("B. P0.3 Diagnostic: MRI Collapse & Val-Selection Optimism")
 
     plt.tight_layout()
     out = FIG_DIR / "p0_fair_op1_thresholds_and_gboost_fix.png"
@@ -256,9 +256,9 @@ def fig3_recalibration_before_after() -> None:
     fig, axes = plt.subplots(1, 2, figsize=(15.5, 6.0))
 
     # Panel A: ECE (equal-frequency) Raw vs Temperature vs Logistic
-    axes[0].bar(x - w, df["ece_eqfreq_raw"], w, label="Brut (avant recalibration)", color="#c0392b", edgecolor="black", alpha=0.85)
-    axes[0].bar(x, df["ece_eqfreq_temp"], w, label="Temperature Scaling (1 param T)", color="#f39c12", edgecolor="black", alpha=0.85)
-    axes[0].bar(x + w, df["ece_eqfreq_logistic"], w, label="Recalibration Logistique (2 params a, b)", color="#1b9e77", edgecolor="black", alpha=0.9)
+    axes[0].bar(x - w, df["ece_eqfreq_raw"], w, label="Raw (Uncalibrated)", color="#c0392b", edgecolor="black", alpha=0.85)
+    axes[0].bar(x, df["ece_eqfreq_temp"], w, label="Temperature Scaling (1-param T)", color="#f39c12", edgecolor="black", alpha=0.85)
+    axes[0].bar(x + w, df["ece_eqfreq_logistic"], w, label="2-Param Logistic Recalibration (a, b)", color="#1b9e77", edgecolor="black", alpha=0.9)
 
     for i, r in df.iterrows():
         axes[0].text(i + w, r["ece_eqfreq_logistic"] + 0.005, f"{r['ece_eqfreq_logistic']:.3f}", ha="center", va="bottom", fontsize=7.6, fontweight="bold", color="#0e6251")
@@ -270,18 +270,18 @@ def fig3_recalibration_before_after() -> None:
     axes[0].set_xticks(x)
     axes[0].set_xticklabels(short_names, rotation=35, ha="right", fontsize=8.3, fontweight="bold")
     axes[0].set_ylim(0.0, 0.30)
-    axes[0].set_ylabel("ECE equal-frequency (10 bins quantiles, ↓ meilleur)")
-    axes[0].set_title("A. Réduction de l'ECE par Recalibration OOF (-70 % à -85 %)")
+    axes[0].set_ylabel("Equal-Frequency ECE (10 quantile bins, lower is better)")
+    axes[0].set_title("A. OOF Post-Hoc ECE Reduction (-70% to -85%)")
     axes[0].legend(loc="upper left", fontsize=8.5, frameon=True)
 
     # Panel B: Brier Score Raw vs Logistic + Fitted Intercept b annotation
-    axes[1].bar(x - 0.18, df["brier_raw"], 0.35, label="Brier brut", color="#7f8c8d", edgecolor="black", alpha=0.82)
-    axes[1].bar(x + 0.18, df["brier_logistic"], 0.35, label="Brier après Recalibration Logistique", color="#2980b9", edgecolor="black", alpha=0.9)
+    axes[1].bar(x - 0.18, df["brier_raw"], 0.35, label="Raw Brier Score", color="#7f8c8d", edgecolor="black", alpha=0.82)
+    axes[1].bar(x + 0.18, df["brier_logistic"], 0.35, label="Post-Logistic Recalibration Brier", color="#2980b9", edgecolor="black", alpha=0.9)
 
     axes[1].text(
         0.5,
-        0.93,
-        "Correction exacte du prior shift lié à weight=[1, 2.5] :\nintercept moyen b ≈ -0.85 à -0.91 ≈ -ln(2.5) = -0.916",
+        0.95,
+        "Exact correction of class-weight=[1, 2.5] log-odds shift:\nfitted intercept b ≈ -0.85 to -0.91 ≈ -ln(2.5) = -0.916",
         transform=axes[1].transAxes,
         ha="center",
         va="top",
@@ -291,8 +291,8 @@ def fig3_recalibration_before_after() -> None:
     axes[1].set_xticks(x)
     axes[1].set_xticklabels(short_names, rotation=35, ha="right", fontsize=8.3, fontweight="bold")
     axes[1].set_ylim(0.0, 0.34)
-    axes[1].set_ylabel("Score de Brier OOF (↓ meilleur)")
-    axes[1].set_title("B. Amélioration du Score de Brier (OOF hors-échantillon)")
+    axes[1].set_ylabel("OOF Brier Score (lower is better)")
+    axes[1].set_title("B. Out-of-Fold Brier Score Improvement")
     axes[1].legend(loc="lower right", fontsize=8.5, frameon=True)
 
     plt.tight_layout()
@@ -342,8 +342,8 @@ def fig4_delong_and_dca() -> None:
     axes[0].set_yticks(y)
     axes[0].set_yticklabels(comp_plot["comparison"], fontsize=8.4, fontweight="bold")
     axes[0].set_xlim(-0.07, 0.225)
-    axes[0].set_xlabel("Δ AUROC OOF apparié (A − B) avec IC 95 % DeLong")
-    axes[0].set_title("A. Tests de DeLong Appariés (N = 1 180) — H1 & Ablations")
+    axes[0].set_xlabel("Paired OOF Δ AUROC (Model A − Model B) with 95% DeLong CI")
+    axes[0].set_title("A. Paired DeLong Tests (N = 1,180) — H1 & Ablations")
 
     # Panel B: Decision-Curve Analysis (DCA)
     dca_styles = {
@@ -353,8 +353,8 @@ def fig4_delong_and_dca() -> None:
         "phase5_c7_cross_attention_clinical": ("M8 (C7 Cross-Attn)", "#117864", "-.", 2.2),
         "phase5_c7_cross_attention_clinical_hires": ("M8 Hi-Res", "#0e6655", ":", 1.9),
         "phase5_c7_cross_attention_clinical_hires_moddrop": ("M8 Hi-Res ModDrop", "#8e44ad", "-", 2.5),
-        "phase1_t2w_only": ("M1 (T2W seul)", "#2b5c8f", "--", 1.8),
-        "phase4_segresnet_cross_attention": ("M5 (SegResNet Img)", "#5dade2", ":", 1.8),
+        "phase1_t2w_only": ("M1 (T2W Only)", "#2b5c8f", "--", 1.8),
+        "phase4_segresnet_cross_attention": ("M5 (SegResNet Image)", "#5dade2", ":", 1.8),
     }
 
     first_exp = dca["experiment"].iloc[0]
@@ -365,9 +365,9 @@ def fig4_delong_and_dca() -> None:
         color="#7f8c8d",
         linestyle="--",
         linewidth=1.8,
-        label="Biopsier tous (Treat-All)",
+        label="Biopsy All (Treat-All)",
     )
-    axes[1].axhline(0.0, color="black", linestyle="-", linewidth=1.1, label="Ne biopsier aucun (Treat-None)")
+    axes[1].axhline(0.0, color="black", linestyle="-", linewidth=1.1, label="Biopsy None (Treat-None)")
 
     for exp, (lbl, col, ls, lw) in dca_styles.items():
         sub = dca[dca["experiment"] == exp].sort_values("threshold_pt")
@@ -386,9 +386,9 @@ def fig4_delong_and_dca() -> None:
 
     axes[1].set_xlim(9, 41)
     axes[1].set_ylim(-0.05, 0.24)
-    axes[1].set_xlabel("Seuil de probabilité de décision clinique $p_t$ (%)")
-    axes[1].set_ylabel("Bénéfice Net — Net Benefit (Éq. 3.3.3)")
-    axes[1].set_title("B. Decision-Curve Analysis (Probabilités Recalibrées OOF)")
+    axes[1].set_xlabel("Clinical Decision Threshold Probability $p_t$ (%)")
+    axes[1].set_ylabel("Net Benefit (Eq. 3.3.3)")
+    axes[1].set_title("B. Decision-Curve Analysis (OOF Logistic-Recalibrated)")
     axes[1].legend(loc="upper right", fontsize=8.3, frameon=True)
 
     plt.tight_layout()
@@ -453,9 +453,9 @@ def fig5_clinical_impact_and_aurc() -> None:
 
     axes[0].set_xlim(4.45, 2.35)
     axes[0].set_ylim(15.0, 32.8)
-    axes[0].set_xlabel("csPCa manqués pour 100 patients (↓ meilleur)")
-    axes[0].set_ylabel("Biopsies évitées pour 100 patients à OP1 (↑ meilleur)")
-    axes[0].set_title("A. Impact Clinique OP1 (sens90 OOF, N = 1 180)")
+    axes[0].set_xlabel("csPCa Missed per 100 Patients (lower is better)")
+    axes[0].set_ylabel("Biopsies Avoided per 100 Patients at OP1 (higher is better)")
+    axes[0].set_title("A. Clinical Utility at OP1 (sens90 OOF, N = 1,180)")
 
     # Panel B: AURC (Area Under Risk-Coverage Curve)
     aurc_df = oof.sort_values("aurc_recal", ascending=True).reset_index(drop=True)
@@ -468,8 +468,8 @@ def fig5_clinical_impact_and_aurc() -> None:
     axes[1].set_yticks(y)
     axes[1].set_yticklabels([PRETTY_LABELS.get(e, e) for e in aurc_df["experiment"]], fontsize=8.6, fontweight="bold")
     axes[1].set_xlim(0.0, max(aurc_df["aurc_recal"]) + 0.07)
-    axes[1].set_xlabel("AURC sur probabilités recalibrées (↓ meilleur)")
-    axes[1].set_title("B. Qualité de Prédiction Sélective (AURC)")
+    axes[1].set_xlabel("AURC on Recalibrated Probabilities (lower is better)")
+    axes[1].set_title("B. Selective Prediction Quality (AURC)")
 
     plt.tight_layout()
     out = FIG_DIR / "p1_clinical_impact_biopsies_and_aurc.png"
@@ -516,9 +516,9 @@ def fig6_step3_anticollapse_and_loco() -> None:
         y_span = max(max(abs(v) for v in y_vals) if y_vals else 0.01, 0.005)
         ax.set_ylim(-y_span * 0.45 if min(y_vals) < 0 else -0.002, y_span * 1.35)
         ax.set_xticks(x)
-        ax.set_xticklabels([c.replace("missing_", "Sans ").upper() for c in conds], fontweight="bold")
-        ax.set_ylabel("Chute d'AUROC (Δ = Propre − Sans modalité)")
-        ax.set_title("Ablation de Modalités : Réveil des Encodeurs 3D IRM")
+        ax.set_xticklabels([c.replace("missing_", "Drop ").upper() for c in conds], fontweight="bold")
+        ax.set_ylabel("AUROC Drop (Δ = Clean − Dropped Modality)")
+        ax.set_title("Modality Ablation Stress Test: 3D MRI Encoder Activation")
         ax.legend(fontsize=8.3, frameon=True)
 
     if not loco.empty:
@@ -532,10 +532,10 @@ def fig6_step3_anticollapse_and_loco() -> None:
         for bar, v in zip(bars, vals):
             ax.text(bar.get_x() + bar.get_width() / 2, v + 0.01, f"{v:.4f}", ha="center", va="bottom", fontsize=9.5, fontweight="bold")
         ax.set_xticks(x)
-        ax.set_xticklabels([f"Test = {c}" for c in centers], fontweight="bold")
+        ax.set_xticklabels([f"Held-Out = {c}" for c in centers], fontweight="bold")
         ax.set_ylim(0.50, 0.90)
-        ax.set_ylabel("AUROC sur Centre Exclu (LOCO)")
-        ax.set_title("Généralisation Inter-Centres (LOCO : RUMC / ZGT / PCNN)")
+        ax.set_ylabel("Unseen Center Test AUROC (LOCO)")
+        ax.set_title("Inter-Center Generalization (LOCO: RUMC / ZGT / PCNN)")
 
     plt.tight_layout()
     out = FIG_DIR / "step3_anticollapse_and_loco.png"
