@@ -2,3 +2,14 @@ experiment,fold,condition,auroc_clean,auroc_condition,delta_stress
 phase5_c7_cross_attention_clinical_hires,1,missing_t2w,0.767729,0.767994,-0.000265
 phase5_c7_cross_attention_clinical_hires,1,missing_adc,0.767729,0.768083,-0.000353
 phase5_c7_cross_attention_clinical_hires,1,missing_hbv,0.767729,0.76667,0.00106
+phase5_c7_cross_attention_clinical_hires,1,missing_clinical,0.767729,0.545703,0.222026
+phase5_c7_cross_attention_clinical_hires_moddrop,1,missing_t2w,0.764815,0.764108,0.000707
+phase5_c7_cross_attention_clinical_hires_moddrop,1,missing_adc,0.764815,0.763225,0.00159
+phase5_c7_cross_attention_clinical_hires_moddrop,1,missing_hbv,0.764815,0.76349,0.001325
+phase5_c7_cross_attention_clinical_hires_moddrop,1,missing_clinical,0.764815,0.531573,0.233242
+phase5_c7_cross_attention_clinical_hires_moddrop,LOCO_RUMC,loco_test_RUMC,0.694915,0.766377,
+phase5_c7_cross_attention_clinical_hires_moddrop,LOCO_ZGT,loco_test_ZGT,0.770368,0.711694,
+phase5_c7_cross_attention_clinical_hires_moddrop,LOCO_PCNN,loco_test_PCNN,0.800938,0.633516,
+clinical_logreg,LOCO_RUMC,loco_test_RUMC,,0.79564,
+clinical_logreg,LOCO_ZGT,loco_test_ZGT,,0.787874,
+clinical_logreg,LOCO_PCNN,loco_test_PCNN,,0.629685,

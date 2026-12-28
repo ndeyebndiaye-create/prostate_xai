@@ -143,7 +143,13 @@ def run_stress_tests(
 
     rows: list[dict] = []
     # Missing-modality evaluation (Modality Dropout via availability_mask)
-    for m_idx, mod_name in enumerate(modalities):
+    drop_targets: list[tuple[int, str]] = [
+        (m_idx, mod_name) for m_idx, mod_name in enumerate(modalities)
+    ]
+    if use_clinical:
+        drop_targets.append((len(modalities), "clinical"))
+
+    for m_idx, mod_name in drop_targets:
         auroc_drop = evaluate_clean_or_missing_modality(
             model, val_ds, device, dropped_modality_idx=m_idx
         )

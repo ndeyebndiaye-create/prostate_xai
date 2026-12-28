@@ -524,18 +524,45 @@ def fig6_step3_anticollapse_and_loco() -> None:
     if not loco.empty:
         ax = axes[panel_idx]
         loco_clean = loco.drop_duplicates(subset=["experiment", "condition"], keep="last")
-        centers = [c.replace("loco_test_", "") for c in loco_clean["condition"]]
-        vals = loco_clean["auroc_condition"].astype(float).tolist()
-        colors = [_model_color(e) for e in loco_clean["experiment"]]
+        centers = ["RUMC", "ZGT", "PCNN"]
+        centers = [c for c in centers if f"loco_test_{c}" in set(loco_clean["condition"])]
+        exps_loco = loco_clean["experiment"].unique().tolist()
         x = np.arange(len(centers))
-        bars = ax.bar(x, vals, color=colors, edgecolor="black", alpha=0.88, width=0.52)
-        for bar, v in zip(bars, vals):
-            ax.text(bar.get_x() + bar.get_width() / 2, v + 0.01, f"{v:.4f}", ha="center", va="bottom", fontsize=9.5, fontweight="bold")
+        w = 0.68 / max(len(exps_loco), 1)
+        for j, exp in enumerate(exps_loco):
+            sub = loco_clean[loco_clean["experiment"] == exp].set_index("condition")
+            vals = [
+                float(sub.loc[f"loco_test_{c}", "auroc_condition"])
+                if f"loco_test_{c}" in sub.index
+                else 0.0
+                for c in centers
+            ]
+            offset = (j - (len(exps_loco) - 1) / 2) * w
+            bars = ax.bar(
+                x + offset,
+                vals,
+                w,
+                label=PRETTY_LABELS.get(exp, exp),
+                color=_model_color(exp),
+                edgecolor="black",
+                alpha=0.88,
+            )
+            for bar, v in zip(bars, vals):
+                ax.text(
+                    bar.get_x() + bar.get_width() / 2,
+                    v + 0.008,
+                    f"{v:.4f}",
+                    ha="center",
+                    va="bottom",
+                    fontsize=9.0,
+                    fontweight="bold",
+                )
         ax.set_xticks(x)
-        ax.set_xticklabels([f"Held-Out = {c}" for c in centers], fontweight="bold")
-        ax.set_ylim(0.50, 0.90)
+        ax.set_xticklabels([f"Held-Out: {c}" for c in centers], fontsize=10, fontweight="bold")
+        ax.set_ylim(0.50, 0.88)
         ax.set_ylabel("Unseen Center Test AUROC (LOCO)")
         ax.set_title("Inter-Center Generalization (LOCO: RUMC / ZGT / PCNN)")
+        ax.legend(loc="upper right", fontsize=8.5, frameon=True)
 
     plt.tight_layout()
     out = FIG_DIR / "step3_anticollapse_and_loco.png"
