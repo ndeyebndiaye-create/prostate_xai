@@ -51,6 +51,7 @@ def save_training_state(
     best_probs: list[float],
     best_labels: list[int],
     is_best: bool,
+    extra_state: dict | None = None,
 ) -> None:
     """Persist resumable training state after every epoch."""
     last_path, best_path = fold_checkpoint_paths(experiment, fold)
@@ -63,6 +64,8 @@ def save_training_state(
         "best_probs": best_probs,
         "best_labels": best_labels,
     }
+    if extra_state:
+        payload.update(extra_state)
     _atomic_save(payload, last_path)
     if is_best:
         _atomic_save(payload, best_path)

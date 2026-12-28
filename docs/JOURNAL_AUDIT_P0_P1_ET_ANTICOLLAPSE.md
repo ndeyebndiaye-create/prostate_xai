@@ -66,3 +66,71 @@
    - `M8 Hi-Res` (`0.7698`) ne dépasse `ClinicalOnlyMLP` (`0.7683`) que de **`+0.0015`** AUROC (tout en étant inférieur en `Spec@90`, `ECE` et `Brier`), et `M8` (`0.7748`) ne gagne que **`+0.0065`**.
    - Cela motive directement : (a) le protocole confirmatoire P1 (split interne 15 %, recalibration, tests DeLong/bootstrap/Holm) et (b) l'entraînement anti-collapse avec `clinical_dropout_prob = 0.50` + `modality_dropout_prob = 0.15` (Étape 3).
 4. **Validation logicielle** : **68/68 tests unitaires passés** (dont 12 nouveaux tests dédiés P0 dans `tests/test_p0_rigor.py`).
+
+---
+
+## Étape 2 — Priorité P1 : Analyse Statistique Confirmatoire, Recalibration, DCA & Protocole d'Entraînement
+
+### 2.1 Modules implémentés et vérifiés
+- **`src/utils/statistical_analysis.py`** :
+  - Agrégation OOF au niveau patient (`pool_fold_predictions`).
+  - Test de **DeLong apparié exact** (Sun & Xu, 2014) : `delong_paired_test`.
+  - **Bootstrap stratifié patient (`B = 2000`, IC 95 %)** simple et apparié : `bootstrap_metric_ci`, `bootstrap_paired_delta_ci`.
+  - Correction de **Holm-Bonferroni** : `holm_bonferroni_correction`.
+  - Recalibration probabiliste post-hoc hors-échantillon : **Temperature Scaling** (`T`) et **recalibration logistique 2 paramètres** (`a·z + b`), évaluées sans fuite (`evaluate_cv_recalibration`).
+  - Utilité clinique & **Decision-Curve Analysis** (Éq. 3.3.3, Net Benefit, biopsies évitées / 100 patients, csPCa manqués / 100 patients, Balanced Accuracy) + **Risk-Coverage / AURC / E-AURC**.
+- **`scripts/run_statistical_analysis.py`** : exécute l'ensemble de la batterie P1 sur les 12 modèles alignés patient-par-patient (`N = 1 180`), produisant :
+  - `results/oof_bootstrap_summary.csv`
+  - `results/statistical_comparisons_delong_holm.csv`
+  - `results/recalibration_comparison.csv`
+  - `results/dca_clinical_utility.csv`
+- **`src/training/train_cross_attention.py`** & **`configs/phase5_c7_hires_confirmatory.yaml`** :
+  - Stratification **`label × center`** (`RUMC`, `ZGT`, `PCNN`).
+  - Jeu ***held-out* interne verrouillé à 20 %** (~236 patients) avant la 5-fold CV.
+  - **Split interne stratifié de 15 %** (`inner_val`) dans chaque pli d'entraînement pour l'*early stopping*, la sélection de `best.pt`, l'ajustement de température et le verrouillage des seuils OP1/OP2 sans fuite.
+  - Scheduler **CosineAnnealingLR**, support optionnel `BCEWithLogitsLoss`, et exécution **multi-seeds** (`--seeds 42 123 2026`).
+- **`scripts/run_robustness_and_loco.py`** : mise à niveau de **LOCO** (`RUMC`, `ZGT`, `PCNN`) avec split interne 15 %, *early stopping* sans fuite sur le centre tenu à l'écart, AMP, cosinus, `modality_dropout_prob` / `clinical_dropout_prob`, et *upsert* dédupliqué vers `results/robustness_and_loco_table5_2.csv`.
+- **Tests unitaires** : **76/76 tests passés** (dont 8 nouveaux tests P1 dans `tests/test_p1_confirmatory.py`).
+
+### 2.2 Résultats OOF agrégés (`N = 1 180`, Bootstrap `B = 2000`) & Recalibration
+
+| Modèle | OOF AUROC [IC 95 %] | OOF AUPRC | Spec@90 (OOF) | Biopsies évitées / 100 | csPCa manqués / 100 | ECE brut (*eq-freq*) | ECE Temp | **ECE Logistique** | Brier Logistique | AURC |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`ClinicalOnlyMLP`** | **0.7652** `[0.7345, 0.7953]` | 0.5262 | **0.394** | **31.3** | 3.05 | 0.1264 | 0.1207 | 0.0372 | **0.1690** | 0.1775 |
+| **`M7` (`C6 Self-Attn`)** | 0.7634 `[0.7322, 0.7931]` | 0.5269 | 0.392 | 30.8 | 2.71 | 0.1239 | 0.1357 | 0.0506 | 0.1721 | 0.2059 |
+| **`M6` (`C5 Concat`)** | 0.7625 `[0.7313, 0.7918]` | 0.5426 | 0.368 | 29.2 | 2.88 | 0.1602 | 0.1715 | 0.0560 | 0.1718 | 0.2131 |
+| **`M0` LogReg** | 0.7606 `[0.7295, 0.7915]` | 0.5429 | 0.380 | 30.2 | 2.97 | 0.1706 | 0.1719 | **0.0249** | 0.1700 | 0.2118 |
+| **`M8` (`C7 Cross-Attn`)** | 0.7581 `[0.7279, 0.7878]` | **0.5461** | 0.393 | 31.0 | 2.88 | 0.1620 | 0.1718 | 0.0281 | 0.1732 | 0.2244 |
+| **`M8 Hi-Res`** | 0.7514 `[0.7218, 0.7821]` | 0.5073 | 0.372 | 29.2 | **2.54** | 0.1521 | 0.1635 | 0.0658 | 0.1782 | 0.2283 |
+| **`M0` GBoost** | 0.7424 `[0.7105, 0.7739]` | 0.4995 | 0.363 | 28.8 | 2.80 | **0.0318** | **0.0280** | 0.0274 | 0.1751 | **0.1536** |
+| **`M1` (`T2W`)** | 0.6566 `[0.6209, 0.6912]` | 0.4235 | 0.213 | 19.4 | 4.15 | 0.2165 | 0.1991 | 0.0680 | 0.1965 | 0.3219 |
+| **`M4` (`Fusion simple`)** | 0.6490 `[0.6141, 0.6844]` | 0.4058 | 0.224 | 19.1 | 3.05 | 0.2587 | 0.2370 | 0.0550 | 0.1957 | 0.4507 |
+| **`M5` (`SegResNet Img`)** | 0.6354 `[0.6006, 0.6721]` | 0.4155 | 0.179 | 16.2 | 3.39 | 0.1291 | 0.1072 | 0.0488 | 0.1953 | 0.2654 |
+| **`M2` (`ADC`)** | 0.6024 `[0.5664, 0.6373]` | 0.3639 | 0.181 | 16.4 | 3.39 | 0.0815 | 0.0974 | 0.0343 | 0.2015 | 0.2365 |
+| **`M3` (`HBV`)** | 0.5960 `[0.5598, 0.6310]` | 0.3717 | 0.202 | 18.8 | 4.32 | 0.1510 | 0.1563 | 0.0519 | 0.1999 | 0.2858 |
+
+### 2.3 Tests de DeLong appariés + Correction de Holm-Bonferroni (`H1` & ablations)
+
+| Comparaison | OOF AUROC A | OOF AUROC B | $\Delta$ AUROC | IC 95 % DeLong | $p_{\text{raw}}$ | $p_{\text{Holm}}$ (`H1`) | Verdict |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`M8` vs `M5` (Img seule)** | 0.7581 | 0.6354 | **+0.1228** | `[+0.0828, +0.1628]` | `< 0.0001` | **`< 0.0001`** | Significatif ($p < 10^{-6}$) |
+| **`M8` vs `M1` (T2W seul)** | 0.7581 | 0.6566 | **+0.1015** | `[+0.0586, +0.1444]` | `0.000004` | **`0.000032`** | Significatif |
+| **`M8` vs `M0` LogReg** | 0.7581 | 0.7606 | `-0.0024` | `[-0.0191, +0.0143]` | `0.7757` | `1.0000` | Non significatif |
+| **`M8` vs `ClinicalOnlyMLP`** | 0.7581 | 0.7652 | `-0.0070` | `[-0.0232, +0.0091]` | `0.3942` | `1.0000` | Non significatif |
+| **`M7` vs `M0` LogReg** | 0.7634 | 0.7606 | `+0.0028` | `[-0.0141, +0.0197]` | `0.7441` | `1.0000` | Non significatif |
+| **`M8 Hi-Res` vs `ClinicalOnlyMLP`** | 0.7514 | 0.7652 | `-0.0137` | `[-0.0277, +0.0002]` | `0.0539` | `0.3773` | Non significatif (tendance défavorable) |
+| **`M1` (T2W) vs `M2` (ADC)** | 0.6566 | 0.6024 | **+0.0542** | `[+0.0015, +0.1070]` | `0.0440` | — | Nominalement significatif |
+| **`M1` (T2W) vs `M3` (HBV)** | 0.6566 | 0.5960 | **+0.0606** | `[+0.0107, +0.1104]` | `0.0172` | — | Nominalement significatif |
+
+### 2.4 Decision-Curve Analysis (DCA sur probabilités recalibrées logistiques, `N = 1 180`)
+- À un seuil de risque clinique de **$p_t = 0.20$** (`Treat-All NB = 0.1049`) :
+  - `ClinicalOnlyMLP` : `NB = 0.1538` (**+19.6 biopsies évitées nettes / 100 patients** vs *Treat-All*)
+  - `M0 LogReg`, `M6`, `M7` : `NB = 0.1500` (**+18.1 biopsies évitées nettes / 100**)
+  - `M8` : `NB = 0.1492` (**+17.7 biopsies évitées nettes / 100**)
+  - `M1 (T2W)` & `M5 (SegResNet Img)` : `NB = 0.1019–0.1032` (**inférieur à *Treat-All*** à $p_t = 0.20$, utilité nette positive uniquement à partir de $p_t \ge 0.25$).
+- À **$p_t = 0.15$** (`Treat-All NB = 0.1575`) : `M8` (`NB = 0.1806`, **+13.1 biopsies évitées / 100**) et `M7` (`NB = 0.1799`, **+12.7 / 100**) surpassent légèrement `ClinicalOnlyMLP` (`0.1774`) et `M0 LogReg` (`0.1744`).
+
+### 2.5 Observations scientifiques majeures (P1)
+1. **Explication mathématique exacte de la recalibration** : la pondération de classe `weight = [1.0, 2.5]` (et `class_weight="balanced"`) introduit un décalage additif systématique des log-odds de $+\ln(2.5) \approx +0.916$. Le *Temperature Scaling* 1 paramètre ($z/T$) ne peut pas corriger cet intercept (`ECE` inchangé à `0.16–0.17`), alors que la **recalibration logistique 2 paramètres ($a \cdot z + b$)** estime précisément $b \approx -0.89$ à $-0.91$ (inverse exact de $+\ln(2.5)$) et réduit l'ECE de **70 % à 85 %** (`M8` : `0.1620 → 0.0281` ; `M0 LogReg` : `0.1706 → 0.0249`).
+2. **Effet de l'agrégation OOF vs moyenne par pli** : la dérive d'échelle inter-plis non recalibrée pénalise les modèles profonds lors du *pooling* OOF (`M8` passe de `0.7748` moyenne/pli à `0.7581` OOF agrégé, `M8 Hi-Res` de `0.7698` à `0.7514`), plaçant `ClinicalOnlyMLP` en tête en OOF agrégé (`0.7652`).
+3. **Verdict confirmatoire sur les checkpoints exploratoires actuels (`H1`)** : sans régularisation anti-collapse de la branche clinique, `M6–M8` surpassent très significativement les modèles image-seule ($p_{\text{Holm}} < 10^{-4}$), mais **ne démontrent pas de supériorité statistiquement significative sur `M0 LogReg` ni `ClinicalOnlyMLP`** ($p > 0.39$). L'Étape 3 teste directement si `clinical_dropout_prob = 0.50` + `modality_dropout_prob = 0.15` permet de réveiller les encodeurs 3D IRM.

@@ -1,0 +1,51 @@
+# Priority P1 Confirmatory Protocol Configuration (Chapter 3, Table 3.1 & Section 3.3)
+# - Resolution: 128x128x20 (Hi-Res Prostate FOV)
+# - Stratification: label x center
+# - Locked internal held-out test set: 20% (~236 patients)
+# - Stratified inner validation split: 15% for early stopping, temperature scaling & thresholds
+# - Optimizer: AdamW + Cosine Annealing LR scheduler
+# - Anti-collapse regularization: 50% clinical dropout + 15% per-modality dropout
+# - Multi-seed confirmatory replication: [42, 123, 2026]
+#
+# Usage:
+#   python3 -m src.training.train_cross_attention --config configs/phase5_c7_hires_confirmatory.yaml
+
+experiment_name: phase5_c7_hires_confirmatory
+modalities:
+  - t2w
+  - adc
+  - hbv
+n_folds: 5
+batch_size: 4
+n_epochs: 30
+class_weight_pos: 2.5
+learning_rate: 0.0001
+weight_decay: 0.00001
+init_filters: 16
+encoder_dim: 256
+fusion_dim: 128
+num_heads: 4
+num_layers: 2
+ffn_dim: 256
+dropout: 0.15
+shared_weights: false
+use_clinical: true
+fusion_mode: cross_attention
+use_gating: true
+align_to_t2w: true
+target_shape:
+  - 128
+  - 128
+  - 20
+modality_dropout_prob: 0.15
+clinical_dropout_prob: 0.50
+stratify_by_center: true
+held_out_ratio: 0.20
+inner_val_ratio: 0.15
+early_stopping_patience: 8
+lr_scheduler: cosine
+loss_type: cross_entropy
+seeds:
+  - 42
+  - 123
+  - 2026
