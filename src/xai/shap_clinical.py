@@ -141,3 +141,74 @@ def compute_exact_clinical_shap_on_logit(
     shap_values["base_logit"] = subset_to_val[frozenset()]
     shap_values["full_logit"] = subset_to_val[frozenset(all_indices)]
     return shap_values
+
+
+def compute_shap_vs_m0_rank_correlation(
+    shap_rows: list[dict[str, float]],
+    m0_coefficients: list[float] | np.ndarray,
+    patient_features: np.ndarray | None = None,
+    feature_names: list[str] | None = None,
+) -> dict[str, float]:
+    """
+    Verify alignment between exact clinical Shapley attributions of the multimodal
+    network and the standardized coefficients of the M0 Logistic Regression baseline
+    (Thesis Priority P2 & Appendix A.1):
+    1. Global importance Spearman rank correlation between `mean(|phi_j|)` and `|beta_j|`.
+    2. Additivity verification: `max |sum_j phi_j - (full_logit - base_logit)|`.
+    3. Optional per-patient signed attribution Spearman & Pearson correlation between
+       `phi_i` and `beta * x_i` when `patient_features` (`[N, 4]`) is provided.
+    """
+    from scipy.stats import pearsonr, spearmanr
+
+    if feature_names is None:
+        feature_names = list(CLINICAL_FEATURE_NAMES)
+    beta = np.asarray(m0_coefficients, dtype=np.float64).ravel()
+    if not shap_rows:
+        return {
+            "global_spearman_rho": float("nan"),
+            "global_spearman_p": float("nan"),
+            "mean_patient_spearman_rho": float("nan"),
+            "mean_patient_pearson_r": float("nan"),
+            "max_additivity_error": 0.0,
+        }
+
+    phi_mat = np.array(
+        [[float(r[f]) for f in feature_names] for r in shap_rows], dtype=np.float64
+    )
+    mean_abs_phi = np.mean(np.abs(phi_mat), axis=0)
+    abs_beta = np.abs(beta)
+
+    rho_global, p_global = spearmanr(mean_abs_phi, abs_beta)
+    additivity_errs = [
+        abs(sum(float(r[f]) for f in feature_names) - (float(r["full_logit"]) - float(r["base_logit"])))
+        for r in shap_rows
+        if "full_logit" in r and "base_logit" in r
+    ]
+
+    mean_pat_rho = float("nan")
+    mean_pat_r = float("nan")
+    if patient_features is not None and len(patient_features) == len(shap_rows):
+        x_mat = np.asarray(patient_features, dtype=np.float64)
+        m0_contrib = x_mat * beta[None, :]
+        pat_rhos: list[float] = []
+        pat_rs: list[float] = []
+        for i in range(len(shap_rows)):
+            if np.std(phi_mat[i]) > 1e-12 and np.std(m0_contrib[i]) > 1e-12:
+                r_sp, _ = spearmanr(phi_mat[i], m0_contrib[i])
+                r_pe, _ = pearsonr(phi_mat[i], m0_contrib[i])
+                if np.isfinite(r_sp):
+                    pat_rhos.append(float(r_sp))
+                if np.isfinite(r_pe):
+                    pat_rs.append(float(r_pe))
+        if pat_rhos:
+            mean_pat_rho = float(np.mean(pat_rhos))
+        if pat_rs:
+            mean_pat_r = float(np.mean(pat_rs))
+
+    return {
+        "global_spearman_rho": float(rho_global) if np.isfinite(rho_global) else 0.0,
+        "global_spearman_p": float(p_global) if np.isfinite(p_global) else 1.0,
+        "mean_patient_spearman_rho": mean_pat_rho,
+        "mean_patient_pearson_r": mean_pat_r,
+        "max_additivity_error": float(max(additivity_errs)) if additivity_errs else 0.0,
+    }

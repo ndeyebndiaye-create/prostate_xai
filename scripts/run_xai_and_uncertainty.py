@@ -69,7 +69,7 @@ def _plot_gradcam_per_modality(
 
         ax_top = axes[0, idx]
         ax_top.imshow(img_slice, cmap="gray")
-        ax_top.set_title(f"{mod.upper()} — Coupe axiale z={z_peak}", fontweight="bold")
+        ax_top.set_title(f"{mod.upper()} — Axial Slice z={z_peak}", fontweight="bold")
         ax_top.axis("off")
 
         ax_bot = axes[1, idx]
@@ -84,13 +84,13 @@ def _plot_gradcam_per_modality(
             except Exception:
                 pass
         py, px = np.unravel_index(int(np.argmax(cam_slice)), cam_slice.shape)
-        ax_bot.scatter([px], [py], c="white", edgecolors="black", s=80, marker="*", label="Pic d'attention")
-        ax_bot.set_title(f"Heatmap_{mod.upper()} (Grad-CAM++ 3D)", fontweight="bold")
+        ax_bot.scatter([px], [py], c="white", edgecolors="black", s=80, marker="*", label="Peak activation")
+        ax_bot.set_title(f"Heatmap_{mod.upper()} (3D Grad-CAM++)", fontweight="bold")
         ax_bot.axis("off")
         plt.colorbar(im, ax=ax_bot, fraction=0.046, pad=0.04)
 
     plt.suptitle(
-        f"Explicabilité 3D Grad-CAM++ Séparée par Modalité — Patient {patient_id} (Section 4.6.1)",
+        f"Per-Modality 3D Grad-CAM++ Explainability — Patient {patient_id} (Section 4.6.1)",
         fontsize=13,
         fontweight="bold",
     )
@@ -107,7 +107,7 @@ def _plot_shap_summary(shap_rows: list[dict[str, float]], out_path: Path) -> Non
         float(np.mean([abs(r[feat]) for r in shap_rows]))
         for feat in CLINICAL_FEATURE_NAMES
     ]
-    labels_pretty = ["Âge patient", "log(PSA)", "PSAD", "Volume prostatique"]
+    labels_pretty = ["Patient Age", "log(PSA)", "PSAD", "Prostate Volume"]
 
     fig, ax = plt.subplots(figsize=(7, 4.2))
     order = np.argsort(means)
@@ -117,8 +117,8 @@ def _plot_shap_summary(shap_rows: list[dict[str, float]], out_path: Path) -> Non
         color="#2b5c8f",
         edgecolor="black",
     )
-    ax.set_xlabel("Importance moyenne |φ_j| sur le logit csPCa (SHAP exact)")
-    ax.set_title("Attribution Clinique SHAP sur le Logit (Section 4.6.2)", fontweight="bold")
+    ax.set_xlabel("Mean Importance |φ_j| on csPCa Logit (Exact SHAP)")
+    ax.set_title("Clinical SHAP Attribution on Logit (Section 4.6.2)", fontweight="bold")
     ax.grid(axis="x", linestyle="--", alpha=0.6)
     plt.tight_layout()
     plt.savefig(out_path, dpi=300, bbox_inches="tight")
@@ -142,10 +142,10 @@ def _plot_abstention_curve(
             color=colors.get(T, None),
             label=f"MC Dropout (T = {T} passes)",
         )
-    ax.set_xlabel("Taux d'abstention sélective (% cas incertains orientés au radiologue)")
-    ax.set_ylabel("AUROC sur les cas retenus")
+    ax.set_xlabel("Selective Abstention Rate (% Uncertain Cases Referred to Radiologist)")
+    ax.set_ylabel("Retained AUROC")
     ax.set_title(
-        "Incertitude MC Dropout & Règle d'Abstention Sélective (Section 4.7)",
+        "MC Dropout Uncertainty & Selective Abstention Rule (Section 4.7)",
         fontweight="bold",
     )
     ax.grid(True, linestyle="--", alpha=0.6)
@@ -167,11 +167,25 @@ def load_lesion_mask_resampled(
     the patient's T2W physical grid with nearest-neighbor interpolation, and crop/pad
     to `target_shape`. Returns a boolean/uint8 3D mask or None if unavailable.
     """
-    sub_dir = "human_expert/resampled" if source == "human_expert" else "AI/Bosma22a"
-    mask_dir = data_root / "picai" / "picai_labels" / "csPCa_lesion_delineations" / sub_dir
-    if not mask_dir.exists():
-        return None
-    matches = sorted(mask_dir.glob(f"{patient_id}_*.nii.gz"))
+    base = data_root / "picai" / "picai_labels" / "csPCa_lesion_delineations"
+    if source == "human_expert":
+        candidates = [
+            base / "human_expert" / "resampled",
+            base / "human_expert" / "original",
+            base / "human_expert" / "Pooch25",
+        ]
+    else:
+        candidates = [
+            base / "AI" / "Bosma22a",
+            base / "AI",
+        ]
+
+    matches: list[Path] = []
+    for mask_dir in candidates:
+        if mask_dir.exists():
+            matches = sorted(mask_dir.glob(f"{patient_id}_*.nii.gz"))
+            if matches:
+                break
     if not matches or not t2w_ref_path.exists():
         return None
 

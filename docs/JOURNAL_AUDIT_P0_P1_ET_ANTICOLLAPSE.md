@@ -190,3 +190,59 @@
    - **Recommandation directe pour le Chapitre 5 / Perspectives** : dissocier l'apprentissage en **2 étapes** (pré-entraînement ou initialisation des encodeurs 3D SegResNet sur la tâche IRM seule ou sur les masques de segmentation PI-CAI, puis fusion multimodale avec taux d'apprentissage différentiels et pertes auxiliaires unimodales).
 2. **Domain shift inter-centres (LOCO)** : `PCNN` subit une chute marquée (`~0.63`) pour **les deux modèles** (`M8 Hi-Res ModDrop = 0.6335`, `M0 LogReg = 0.6297`), révélant un décalage de distribution clinique/cas-mix propre au centre plutôt qu'un simple artefact IRM ; sur `RUMC` (`642` patients jamais vus), `M8 Hi-Res ModDrop` généralise solidement à `0.7664`.
 3. **Figures statiques en anglais académique** : toutes les figures dans `docs/figures/` (`p0_p1_oof_auroc_forest_plot.png`, `p0_fair_op1_thresholds_and_gboost_fix.png`, `p1_recalibration_before_after.png`, `p1_delong_forest_and_dca.png`, `p1_clinical_impact_biopsies_and_aurc.png`, `step3_anticollapse_and_loco.png`, `training_*.png`) ont été régénérées en anglais (300 DPI), poussées sur GitHub et sauvegardées sur Google Drive.
+
+---
+
+## Étape 4 — Priorité P2 : Benchmark XAI Quantitatif 5-Fold (`H3`, `H4`, Tableau A.1), Synchronisation `docs/` & Correctifs LaTeX
+
+### 4.1 Modules implémentés & tests (`80/80 passed`)
+- **`src/xai/gradcam3d.py`** : ajout de `compute_topk_overlap_metrics` (Precision/Recall/Dice), `compute_map_vs_mask_auc`, `compute_deletion_insertion_auc` (Petsiuk et al., 2018), `compute_sanity_check_weight_randomization` (Adebayo et al., 2018), et `compute_heatmap_stability` (Spearman $\rho$ & Cosinus).
+- **`src/xai/shap_clinical.py`** : ajout de `compute_shap_vs_m0_rank_correlation` (Spearman global sur $|\phi_j|$ vs $|\beta_j|$, corrélation signée par patient, erreur d'additivité exacte).
+- **`src/xai/mc_dropout.py`** : ajout de `evaluate_mc_dropout_aurc` (`AURC` / `E-AURC` en comparant variance MC Dropout vs entropie prédictive).
+- **`scripts/run_p2_quantitative_xai.py`** & **`scripts/generate_p2_xai_figures.py`** : évaluation complète sur les **5 plis** (`137–144` masques **`human_expert`** et `127–139` masques **`AI/Bosma22a`** évalués séparément ; `150` patients pour SHAP exact ; `1 180` patients pour MC Dropout `T = 25`), sauvegardée dans :
+  - `results/p2_xai_5fold_quantitative.csv`
+  - `results/p2_shap_vs_m0_correlation.csv`
+  - `results/xai_and_uncertainty_summary.csv`
+  - `docs/figures/p2_xai_localization_and_faithfulness.png` (anglais, 300 DPI)
+  - `docs/figures/p2_shap_m0_and_mc_aurc.png` (anglais, 300 DPI)
+- **`tests/test_p2_xai.py`** : 4 nouveaux tests unitaires couvrant toutes les métriques Tableau A.1 (**80/80 tests passés**).
+
+### 4.2 Synthèse 5-Fold XAI Spatiale, Fidélité, Sanity Check & Stabilité (`results/p2_xai_5fold_quantitative.csv`)
+
+| Modèle (moyenne 5-fold) | Masques (`Hum` / `AI`) | Pointing T2W (`Hum` / `AI`) | Pointing HBV (`Hum` / `AI`) | Top-10% Dice (`Hum`) | Map-vs-Mask AUC (`Hum` / `AI`) | Occlusion $\Delta$ | Del AUC (↓) / Ins AUC (↑) | Sanity $\rho$ (Adebayo) | Stabilité inter-plis $\rho$ |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`M5` (Img seule)** | 137 / 127 | **6.7 %** / **4.0 %** | 11.7 % / 11.8 % | **0.0428** | 0.507 / 0.497 | `+0.0011` | `0.504` / `0.470` | **`0.000`** | **0.241** |
+| **`M8` (`C7 96×96×16`)** | 137 / 127 | 1.4 % / 0.8 % | **13.7 %** / **13.2 %** | 0.0186 | 0.479 / 0.468 | **`+0.0071`** | `0.628` / **`0.655`** | **`0.000`** | 0.152 |
+| **`M8 Hi-Res`** | 144 / 139 | 0.7 % / 0.0 % | 5.7 % / 6.2 % | 0.0049 | 0.514 / 0.487 | `+0.0059` | `0.612` / `0.616` | **`0.000`** | 0.018 |
+| **`M8 Hi-Res ModDrop`** | 144 / 139 | 4.2 % / 1.4 % | 2.0 % / 0.7 % | 0.0265 | **0.549** / **0.528** | `+0.0003` | `0.545` / `0.545` | **`0.000`** | 0.076 |
+
+### 4.3 Fidélité SHAP Clinique (`H3`) & Incertitude MC Dropout (`H4`, 5-Fold `N = 1 180`)
+
+| Modèle | SHAP Additivité max | SHAP vs `M0` Spearman global $\rho$ | SHAP vs `M0` Patient $\rho$ / Pearson $r$ | MC Dropout `T=25` AUROC (`0 % → 10 % → 20 %` abst.) | AURC (MC var) | **AURC (Entropie)** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`M5` (Img seule)** | — | — | — | `0.655 → 0.668 → 0.662` | 0.2538 | 0.2544 |
+| **`M8` (`C7`)** | **`0.000000`** | **`1.000`** ($p < 10^{-4}$) | `0.657` / `0.711` | **`0.772 → 0.778 → 0.786`** (`+0.015`) | **0.2425** | 0.1968 |
+| **`M8 Hi-Res`** | **`0.000000`** | **`1.000`** ($p < 10^{-4}$) | `0.679` / `0.748` | **`0.769 → 0.770 → 0.776`** (`+0.007`) | 0.2473 | 0.1978 |
+| **`M8 Hi-Res ModDrop`** | **`0.000000`** | `0.800` | **`0.745` / `0.798`** | **`0.757 → 0.759 → 0.763`** (`+0.006`) | 0.2507 | **0.1660** |
+
+### 4.4 Observations scientifiques clés (P2)
+1. **Explicabilité clinique (`H3` — validée)** : l'algorithme SHAP exact ($2^4 = 16$ coalitions) satisfait l'additivité au niveau précision machine (`0.000000`) et atteint une **corrélation de rang parfaite ($\rho = 1.000$)** avec `M0 LogReg` pour `M8` et `M8 Hi-Res` (`prostate_volume > log_psa > age > psad`), ainsi qu'une forte corrélation patient-par-patient (`r = 0.798` pour `M8 Hi-Res ModDrop`).
+2. **Localisation spatiale 3D Grad-CAM++ (`H3` — constat critique honnête)** : tous les modèles réussissent le *sanity check* d'Adebayo ($\rho = 0.000$), et `M8 Hi-Res ModDrop` améliore sensiblement `Map-vs-Mask AUC` (`0.549` humain, jusqu'à `0.639` sur Fold 5) et `Pointing Accuracy T2W` (`×6` vs `M8 Hi-Res`). Néanmoins, en classification faiblement supervisée *from scratch* (`N = 1 180`), la précision spatiale voxel-level reste trop faible (`Pointing Acc ≤ 13.7 %`) pour un ciblage biopsique autonome sans supervision lésionnelle auxiliaire.
+3. **Abstention sélective MC Dropout (`H4` — validée sur 5 plis)** : contrairement au bruit d'échantillonnage sur le seul Fold 1, l'évaluation sur les **5 plis complets (`N = 1 180`)** montre un **gain monotone d'AUROC retenu** de 0 % à 20 % d'abstention pour tous les modèles multimodaux (`M8 : +0.015` jusqu'à **`0.786`**), et démontre que **l'entropie prédictive (`AURC = 0.166` sur `M8 Hi-Res ModDrop`) est un meilleur score de risque sélectif que la variance MC (`0.251`)**.
+
+---
+
+### 4.5 Checklist Exacte des Corrections à Reporter dans le Manuscrit LaTeX (`thesis_Ndiaye_ndeye_binta.pdf`)
+
+1. **Table A.1 (p. 45 / PDF p. 55)** : corriger les 2 commandes LaTeX cassées `citeppetsiuk2018rise` → `\citep{petsiuk2018rise}` et `citepadebayo2018sanity` → `\citep{adebayo2018sanity}`, et renseigner les résultats 5-fold issus de `results/p2_xai_5fold_quantitative.csv` et `results/p2_shap_vs_m0_correlation.csv`.
+2. **Tableau 4.2 (p. 36)** : corriger *« Fold 3 is the weakest fold for eight of the ten models »* → ***« nine of the eleven models »*** (ou ajouter les 2 nouvelles lignes `ClinicalOnlyMLP` et `M8 Hi-Res ModDrop`).
+3. **Tableaux 4.3 & 4.4 (p. 38–39)** :
+   - Remplacer les valeurs OP1/OP2 par le protocole équitable `oof_other_folds` + ECE *equal-frequency* (`results/clinical_and_calibration_metrics.csv`, tous les modèles `M0` à `M8 Hi-Res ModDrop` présents, y compris `M1–M4`, `M8 Hi-Res` et les `F1` de `M0`).
+   - Remplacer le paragraphe *« A threshold anomaly »* (p. 39) par l'explication résolue : le seuil GBoost était verrouillé sur `train_probs` (sur-ajustées) dans le script initial ; sous verrouillage hors-échantillon `oof_other_folds`, GBoost atteint **`90.1 %`** de sensibilité.
+4. **Chapitre 3 (p. 24–29)** :
+   - Harmoniser **Fig. 3.7 & Sec. 3.2.2.1** (`encoder_dim = 256` avant projection vers `fusion_dim = 128`) et **Sec. 3.2.2.2** (`Dropout(0.15)` dans `ClinicalEncoderMLP`).
+   - Harmoniser **Éq. 3.3.1** (`CrossEntropyLoss(weight=[1.0, 2.5])` pour la campagne exploratoire ; `BCEWithLogitsLoss` désormais aussi supportée via `--loss_type bce_with_logits`).
+   - Préciser le matériel GPU par campagne (**RTX 4090 / RTX PRO 4000 Blackwell** pour la campagne exploratoire ; **NVIDIA RTX 2000 Ada 16 Go** pour la campagne P0/P1/Step 3/P2).
+5. **Chapitre 5 (Tableaux 5.1, 5.2, 5.3 & Figures)** :
+   - Insérer les résultats **DeLong / Bootstrap / Holm / Recalibration logistique / DCA** (`results/statistical_comparisons_delong_holm.csv`, `results/recalibration_comparison.csv`, `results/dca_clinical_utility.csv`), **LOCO (`RUMC`, `ZGT`, `PCNN`)** (`results/robustness_and_loco_table5_2.csv`) et **XAI 5-fold** (`results/p2_xai_5fold_quantitative.csv`).
+   - Inclure les figures haute résolution en anglais (`docs/figures/p0_*.png`, `p1_*.png`, `step3_*.png`, `p2_*.png`).

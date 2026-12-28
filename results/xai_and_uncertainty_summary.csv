@@ -1,3 +1,7 @@
-experiment,fold,n_xai_positive_cases,mean_occlusion_drop_joint,mc_auroc_T25_abst0,mc_auroc_T25_abst10,mc_auroc_T25_abst20
-phase5_c7_cross_attention_clinical,1,5,0.000707,0.769054,0.760073,0.767626
-phase5_c7_cross_attention_clinical_hires,1,20,5e-05,0.76508,0.75743,0.755671
+experiment,fold,n_xai_positive_cases,mean_occlusion_drop_joint,mc_auroc_T25_abst0,mc_auroc_T25_abst10,mc_auroc_T25_abst20,pointing_acc_human_t2w,pointing_acc_ai_t2w
+phase5_c7_cross_attention_clinical,1,5,0.000707,0.769054,0.760073,0.767626,,
+phase5_c7_cross_attention_clinical_hires,1,20,5e-05,0.76508,0.75743,0.755671,,
+phase4_segresnet_cross_attention,5fold_mean,150,0.001095,0.655109,0.668225,0.66241,0.067257,0.040359
+phase5_c7_cross_attention_clinical,5fold_mean,150,0.007141,0.77188,0.777673,0.786426,0.014304,0.007692
+phase5_c7_cross_attention_clinical_hires,5fold_mean,150,0.005858,0.768807,0.769537,0.775567,0.007143,0.0
+phase5_c7_cross_attention_clinical_hires_moddrop,5fold_mean,150,0.000308,0.757361,0.758904,0.762954,0.042381,0.013793
