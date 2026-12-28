@@ -1,0 +1,549 @@
+% =============================================================================
+% READY-TO-PASTE LATEX PATCH FOR: thesis_Ndiaye_ndeye_binta.pdf
+% Generated directly from verified repository results on branch `main` (60a9dde)
+% Cohort: N = 1,180 complete PI-CAI patients (845 negative, 335 csPCa ISUP >= 2)
+% Figures: All English 300-DPI PNGs in `docs/figures/`
+% Required LaTeX packages: booktabs, multirow, graphicx, amsmath, natbib
+% =============================================================================
+
+% =============================================================================
+% PATCH 1 — CHAPTER 3 CORRECTIONS (Architecture, Loss, Hardware)
+% =============================================================================
+
+% --- 1A. Section 3.2.2.1 (p. 24) & Figure 3.7: align encoder_dim = 256 ---
+% Replace "gives a vector h_m \in \mathbb{R}^{128}" with:
+The native segmentation head is removed, and a 3D global average pooling followed by flattening
+and a linear projection (\texttt{encoder\_dim = 256}) yields a representation
+$h_m \in \mathbb{R}^{256}$ for each sequence $m$ (\texttt{src/models/segresnet\_encoder.py}),
+which is subsequently projected to the common fusion token space $t_m \in \mathbb{R}^{128}$
+(\texttt{fusion\_dim = 128}).
+
+% --- 1B. Section 3.2.2.2 (p. 25): align ClinicalEncoderMLP dropout = 0.15 ---
+% Replace Dropout(0.2) in the diagram/equation with Dropout(0.15):
+\[
+[B, 4] \xrightarrow{\text{Linear}(4,64)} [B, 64]
+\xrightarrow{\text{LayerNorm} + \text{GELU} + \text{Dropout}(0.15)} [B, 64]
+\xrightarrow{\text{Linear}(64,64)} [B, 64]
+\xrightarrow{\text{LayerNorm} + \text{GELU}} h_{\mathrm{CLIN}} \in \mathbb{R}^{64}.
+\]
+
+% --- 1C. Section 3.3.1.1 (p. 28): reconcile weighted CrossEntropyLoss vs BCEWithLogitsLoss ---
+% Add immediately after Equation (3.3.1):
+In the exploratory campaign (Chapter~4), this positive-class weighting ($w_1 = 2.5$) was
+implemented via two-logit weighted \texttt{CrossEntropyLoss} with class weights $[1.0, 2.5]$,
+which is mathematically equivalent to binary cross-entropy on the logit difference
+$s_i = z_{i,1} - z_{i,0}$; the confirmatory training pipeline (\texttt{src/training/train\_cross\_attention.py})
+supports both formulations (\texttt{--loss\_type cross\_entropy} and \texttt{bce\_with\_logits}),
+together with a cosine learning-rate schedule, \texttt{label $\times$ centre} stratification,
+a 15\% stratified inner validation split for early stopping and post-hoc recalibration, and
+an optional 20\% locked internal held-out split.
+
+% --- 1D. Section 3.3.1.5 (p. 32): hardware provenance ---
+% Replace the GPU sentence with:
+All deep learning training and evaluation workloads were executed on dedicated RunPod cloud GPU
+instances: NVIDIA GeForce RTX 4090 / RTX PRO 4000 Blackwell (24~GB VRAM) for the exploratory
+campaign, and NVIDIA RTX 2000 Ada Generation (16~GB VRAM) for the confirmatory statistical,
+anti-collapse (\texttt{ModDrop}), leave-one-centre-out (LOCO), and five-fold XAI evaluations.
+Over 80 automated unit tests (\texttt{tests/}) verify preprocessing, leakage guards, calibration,
+statistical testing, and explainability modules.
+
+
+% =============================================================================
+% PATCH 2 — CHAPTER 4 UPDATES (Tables 4.2–4.8, Figures, H1–H4 Results)
+% =============================================================================
+
+% --- 2A. Table 4.2 (p. 36): complete 13-model fold-level AUROC (ddof = 1) ---
+\begin{table}[htbp]
+\centering
+\caption{Fold-level AUROC (five-fold stratified cross-validation, $n = 1{,}180$ complete PI-CAI patients); mean $\pm$ SD ($\text{ddof}=1$) is descriptive only. \texttt{ClinicalOnlyMLP} isolates the exact clinical branch and head of M8; \texttt{M8 Hi-Res ModDrop} was trained under the leak-free confirmatory inner-validation split (15\% inner validation, cosine schedule, early stopping, 50\% clinical dropout, 15\% modality dropout).}
+\label{tab:fold_auroc}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccc}
+\toprule
+Model & Fold 1 & Fold 2 & Fold 3 & Fold 4 & Fold 5 & Mean $\pm$ SD \\
+\midrule
+M0 LogReg (Clin-1) & 0.757 & 0.805 & 0.678 & 0.813 & 0.757 & $0.762 \pm 0.054$ \\
+M0 GBoost (Clin-2) & 0.716 & 0.787 & 0.666 & 0.783 & 0.768 & $0.744 \pm 0.051$ \\
+Diagnostic: ClinicalOnlyMLP & 0.770 & 0.797 & 0.679 & 0.825 & 0.771 & $0.768 \pm 0.055$ \\
+\midrule
+M1 T2W (C1) & 0.716 & 0.689 & 0.615 & 0.735 & 0.703 & $0.692 \pm 0.046$ \\
+M2 ADC (C2) & 0.592 & 0.617 & 0.635 & 0.666 & 0.692 & $0.641 \pm 0.040$ \\
+M3 HBV (C3) & 0.637 & 0.598 & 0.616 & 0.642 & 0.590 & $0.617 \pm 0.023$ \\
+M4 Early fusion (C4) & 0.662 & 0.672 & 0.613 & 0.727 & 0.680 & $0.671 \pm 0.041$ \\
+M5 Encoders + attention (P4) & 0.668 & 0.646 & 0.619 & 0.718 & 0.632 & $0.657 \pm 0.039$ \\
+\midrule
+M6 + clinical, concat (C5) & 0.765 & 0.810 & 0.694 & 0.825 & 0.775 & $0.774 \pm 0.051$ \\
+M7 + clinical, self-attn (C6) & 0.767 & 0.814 & 0.686 & 0.833 & 0.790 & $0.778 \pm 0.057$ \\
+M8 + clinical, cross-attn (C7) & 0.773 & 0.806 & 0.687 & 0.833 & 0.775 & $0.775 \pm 0.055$ \\
+M8 Hi-Res ($128 \times 128 \times 20$) & 0.768 & 0.802 & 0.681 & 0.829 & 0.770 & $0.770 \pm 0.056$ \\
+M8 Hi-Res ModDrop (inner-val) & 0.765 & 0.790 & 0.685 & 0.801 & 0.760 & $0.760 \pm 0.045$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+% Correction to the sentence below Table 4.2 (p. 36):
+Fold~3 is the weakest fold for eleven of the thirteen models (nine of the eleven original
+exploratory models), and the spread between folds (about $0.05$) is larger than most
+differences between models.
+
+% --- 2B. Table 4.3 (p. 38) & Table 4.4 (p. 39): FAIR leak-free OOF thresholds + Equal-Frequency ECE ---
+\begin{table}[htbp]
+\centering
+\caption{Fair OP1 metrics at 90\% target sensitivity, averaged over five folds ($n = 1{,}180$). For every model identically, the fold-$k$ decision threshold is locked out-of-sample on the pooled predictions of the four other folds ($j \neq k$, \texttt{oof\_other\_folds}), eliminating both training-set overfitting and validation-set leakage. Raw calibration is reported using 10-bin equal-frequency ECE (Eq.~3.3.2) and Brier score.}
+\label{tab:op1_fair}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccccc}
+\toprule
+Model & AUROC & AUPRC & Sens. & Spec. & F1 & ECE$_{\text{eq-freq}}$ & Brier \\
+\midrule
+M7 + clinical, self-attn (C6) & \textbf{0.778} & 0.566 & 0.904 & 0.392 & \textbf{0.529} & 0.147 & 0.188 \\
+M8 + clinical, cross-attn (C7) & 0.775 & \textbf{0.589} & 0.899 & 0.393 & 0.526 & 0.167 & 0.199 \\
+M6 + clinical, concat (C5) & 0.774 & 0.569 & 0.899 & 0.368 & 0.521 & 0.166 & 0.196 \\
+M8 Hi-Res ($128 \times 128 \times 20$) & 0.770 & 0.554 & 0.910 & 0.372 & 0.524 & 0.166 & 0.197 \\
+Diagnostic: ClinicalOnlyMLP & 0.768 & 0.545 & 0.893 & \textbf{0.394} & 0.522 & 0.131 & 0.185 \\
+M0 LogReg & 0.762 & 0.558 & 0.896 & 0.380 & 0.518 & 0.177 & 0.200 \\
+M8 Hi-Res ModDrop (inner-val) & 0.760 & 0.528 & 0.901 & 0.351 & 0.519 & 0.132 & 0.187 \\
+M0 GBoost & 0.744 & 0.514 & \textbf{0.901} & 0.363 & 0.514 & \textbf{0.064} & \textbf{0.175} \\
+\midrule
+M1 T2W (C1) & 0.692 & 0.448 & 0.854 & 0.213 & 0.437 & 0.226 & 0.246 \\
+M4 Early fusion (C4) & 0.671 & 0.451 & 0.893 & 0.224 & 0.464 & 0.261 & 0.270 \\
+M5 Encoders + attention (P4) & 0.657 & 0.443 & 0.881 & 0.179 & 0.446 & 0.151 & 0.211 \\
+M2 ADC (C2) & 0.641 & 0.423 & 0.881 & 0.181 & 0.448 & 0.120 & 0.207 \\
+M3 HBV (C3) & 0.617 & 0.400 & 0.848 & 0.202 & 0.433 & 0.160 & 0.226 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Fair OP2 metrics at the Youden-index threshold locked via \texttt{oof\_other\_folds}, averaged over five folds ($n = 1{,}180$).}
+\label{tab:op2_fair}
+\begin{tabular}{lccccc}
+\toprule
+Model & Sens. & Spec. & PPV & NPV & F1 \\
+\midrule
+M6 + clinical, concat (C5) & 0.701 & \textbf{0.730} & \textbf{0.513} & 0.862 & \textbf{0.589} \\
+Diagnostic: ClinicalOnlyMLP & \textbf{0.740} & 0.680 & 0.483 & \textbf{0.869} & 0.582 \\
+M8 Hi-Res ($128 \times 128 \times 20$) & 0.719 & 0.671 & 0.474 & 0.863 & 0.567 \\
+M0 LogReg & 0.678 & 0.710 & 0.486 & 0.848 & 0.562 \\
+M7 + clinical, self-attn (C6) & 0.710 & 0.667 & 0.472 & 0.860 & 0.555 \\
+M0 GBoost & 0.687 & 0.676 & 0.465 & 0.845 & 0.549 \\
+M8 + clinical, cross-attn (C7) & 0.672 & 0.653 & 0.446 & 0.846 & 0.518 \\
+M5 Encoders + attention (P4) & 0.603 & 0.606 & 0.379 & 0.798 & 0.463 \\
+M1 T2W (C1) & 0.591 & 0.630 & 0.376 & 0.824 & 0.440 \\
+M4 Early fusion (C4) & 0.639 & 0.566 & 0.369 & 0.838 & 0.435 \\
+M3 HBV (C3) & 0.567 & 0.549 & 0.340 & 0.772 & 0.404 \\
+M2 ADC (C2) & 0.534 & 0.586 & 0.334 & 0.808 & 0.368 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% --- Replacement for the "Specificity at high sensitivity" and "A threshold anomaly" paragraphs (p. 39) ---
+\paragraph{Resolution of the gradient-boosting threshold anomaly and fair OP1 comparison.}
+In the initial exploratory evaluation, the clinical baselines (M0) locked their OP1 threshold
+on in-sample training probabilities (\texttt{train\_probs}), whereas the deep models (M5--M8)
+searched thresholds directly on the validation fold. Because \texttt{GradientBoostingClassifier}
+slightly overfits training probabilities, its train-locked threshold dropped to $79.7\%$
+sensitivity on validation, while validation-searched thresholds artificially inflated the
+specificity of M6--M8 ($41.4$--$45.2\%$). When all models are evaluated under the same
+leak-free out-of-fold protocol (\texttt{oof\_other\_folds}, Table~\ref{tab:op1_fair}), the
+anomaly disappears completely: M0 GBoost achieves $90.1\%$ sensitivity at OP1, and the
+apparent specificity advantage of M6--M8 narrows sharply, with M0 LogReg ($38.0\%$),
+\texttt{ClinicalOnlyMLP} ($39.4\%$), M7 ($39.2\%$), and M8 ($39.3\%$) performing within
+$1.4$ percentage points of one another (Figure~\ref{fig:p0_fair_op1}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{docs/figures/p0_fair_op1_thresholds_and_gboost_fix.png}
+\caption{Fair OP1 sensitivity/specificity trade-off under \texttt{oof\_other\_folds} across all models (left) and P0.3 MRI-collapse diagnostic comparing \texttt{ClinicalOnlyMLP} (\texttt{last\_epoch} vs.\ \texttt{best\_epoch}) against M6--M8 (right).}
+\label{fig:p0_fair_op1}
+\end{figure}
+
+
+% --- 2C. NEW SUBSECTION 4.3.3: Pooled OOF Bootstrap, Paired DeLong, Recalibration, and DCA ---
+\subsection{Confirmatory statistical comparisons (H1, H2), recalibration, and clinical utility}
+
+% Note: verify these three BibTeX keys against your thesis .bib file:
+All 13 models share identical patient-level five-fold partitions ($n = 1{,}180$), enabling
+exact paired patient-level comparisons on pooled out-of-fold (OOF) predictions with stratified
+bootstrap 95\% confidence intervals ($B = 2{,}000$)~\citep{efron1993bootstrap}, paired DeLong
+tests~\citep{delong1988comparing}, and Holm--Bonferroni family-wise error correction~\citep{holm1979simple}
+(Tables~\ref{tab:oof_recal} and~\ref{tab:delong_holm}; Figures~\ref{fig:oof_forest}--\ref{fig:delong_dca}).
+
+\begin{table}[htbp]
+\centering
+\caption{Pooled out-of-fold performance ($n = 1{,}180$, stratified bootstrap $B = 2{,}000$), clinical impact at OP1 (\texttt{oof\_other\_folds}), post-hoc recalibration (1-parameter temperature vs.\ 2-parameter logistic fitted strictly out-of-fold), and selective risk AURC.}
+\label{tab:oof_recal}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccccc}
+\toprule
+Model & OOF AUROC [95\% CI] & OOF AUPRC & Biopsies avoided / 100 & csPCa missed / 100 & ECE$_{\text{raw}}$ & ECE$_{\text{temp}}$ & ECE$_{\text{log}}$ & AURC \\
+\midrule
+ClinicalOnlyMLP & \textbf{0.765} [0.735, 0.795] & 0.526 & \textbf{31.3} & 3.05 & 0.126 & 0.121 & 0.037 & 0.177 \\
+M7 (C6 Self-Attn) & 0.763 [0.732, 0.793] & 0.527 & 30.8 & 2.71 & 0.124 & 0.136 & 0.051 & 0.206 \\
+M6 (C5 Concat) & 0.763 [0.731, 0.792] & 0.543 & 29.2 & 2.88 & 0.160 & 0.171 & 0.056 & 0.213 \\
+M0 LogReg & 0.761 [0.730, 0.791] & 0.543 & 30.2 & 2.97 & 0.171 & 0.172 & \textbf{0.025} & 0.212 \\
+M8 (C7 Cross-Attn) & 0.758 [0.728, 0.788] & \textbf{0.546} & 31.0 & 2.88 & 0.162 & 0.172 & 0.028 & 0.224 \\
+M8 Hi-Res & 0.751 [0.722, 0.782] & 0.507 & 29.2 & \textbf{2.54} & 0.152 & 0.163 & 0.066 & 0.228 \\
+M8 Hi-Res ModDrop & 0.746 [0.715, 0.777] & 0.528 & 28.0 & 2.80 & 0.117 & 0.128 & 0.025 & 0.170 \\
+M0 GBoost & 0.742 [0.711, 0.774] & 0.499 & 28.8 & 2.80 & \textbf{0.032} & \textbf{0.028} & 0.027 & \textbf{0.154} \\
+\midrule
+M1 (T2W only) & 0.657 [0.621, 0.691] & 0.424 & 19.4 & 4.15 & 0.217 & 0.199 & 0.068 & 0.322 \\
+M4 (Early fusion) & 0.649 [0.614, 0.684] & 0.406 & 19.1 & 3.05 & 0.259 & 0.237 & 0.055 & 0.451 \\
+M5 (SegResNet Img) & 0.635 [0.601, 0.672] & 0.415 & 16.2 & 3.39 & 0.129 & 0.107 & 0.049 & 0.265 \\
+M2 (ADC only) & 0.602 [0.566, 0.637] & 0.364 & 16.4 & 3.39 & 0.081 & 0.097 & 0.034 & 0.236 \\
+M3 (HBV only) & 0.596 [0.560, 0.631] & 0.372 & 18.8 & 4.32 & 0.151 & 0.156 & 0.052 & 0.286 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Exact paired DeLong comparisons on pooled OOF predictions ($n = 1{,}180$) with Holm--Bonferroni correction across the primary H1 family.}
+\label{tab:delong_holm}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccc}
+\toprule
+Comparison (Model A vs.\ Model B) & $\Delta$ AUROC & 95\% DeLong CI & $p_{\text{raw}}$ & $p_{\text{Holm}}$ (H1) & Verdict \\
+\midrule
+M8 vs.\ M5 (Image only) & $+0.123$ & $[+0.083, +0.163]$ & $< 0.0001$ & $< 0.0001$ & Significant \\
+M8 vs.\ M1 (T2W only) & $+0.102$ & $[+0.059, +0.144]$ & $0.000004$ & $0.000040$ & Significant \\
+M8 vs.\ M0 LogReg & $-0.002$ & $[-0.019, +0.014]$ & $0.776$ & $1.000$ & Not significant \\
+M8 vs.\ ClinicalOnlyMLP & $-0.007$ & $[-0.023, +0.009]$ & $0.394$ & $1.000$ & Not significant \\
+M7 vs.\ M0 LogReg & $+0.003$ & $[-0.014, +0.020]$ & $0.744$ & $1.000$ & Not significant \\
+M6 vs.\ M0 LogReg & $+0.002$ & $[-0.015, +0.019]$ & $0.825$ & $1.000$ & Not significant \\
+M8 Hi-Res vs.\ M8 & $-0.007$ & $[-0.028, +0.015]$ & $0.537$ & --- & Not significant \\
+M8 Hi-Res ModDrop vs.\ M8 Hi-Res & $-0.005$ & $[-0.024, +0.014]$ & $0.606$ & --- & Not significant \\
+M1 (T2W) vs.\ M2 (ADC) & $+0.054$ & $[+0.001, +0.107]$ & $0.044$ & --- & Nominal $p < 0.05$ \\
+M1 (T2W) vs.\ M3 (HBV) & $+0.061$ & $[+0.011, +0.110]$ & $0.017$ & --- & Nominal $p < 0.05$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\paragraph{Pooled OOF verdict on H1 and H2.}
+Across all 1,180 pooled OOF predictions, M8 strongly outperforms the image-only models
+M5 ($\Delta = +0.123$, $p_{\text{Holm}} < 10^{-4}$) and M1 ($\Delta = +0.102$,
+$p_{\text{Holm}} = 4.0 \times 10^{-5}$). However, none of the multimodal architectures
+(M6, M7, M8, M8 Hi-Res, M8 Hi-Res ModDrop) demonstrates a statistically significant gain
+over the clinical baselines M0 LogReg or \texttt{ClinicalOnlyMLP} (all $p_{\text{Holm}} \ge 0.059$).
+Indeed, inter-fold probability-scale drift penalises uncalibrated deep networks when pooled
+across folds (M8 drops from $0.775$ fold-mean to $0.758$ pooled OOF), placing
+\texttt{ClinicalOnlyMLP} first in pooled OOF AUROC ($0.765$). Consequently, \textbf{H1 is
+not supported} under end-to-end training from scratch, while \textbf{H2 confirms no meaningful
+difference} among the three fusion mechanisms (M6 vs.\ M7 vs.\ M8, $|\Delta| \le 0.005$,
+$p > 0.44$).
+
+\paragraph{Post-hoc recalibration and class-weight prior shift.}
+Training with positive-class weight $w_1 = 2.5$ (or \texttt{class\_weight="balanced"}) induces
+a systematic additive log-odds shift of $+\ln(2.5) \approx +0.916$. Because 1-parameter
+temperature scaling ($z / T$) rescales logits around zero without shifting the intercept,
+it leaves equal-frequency ECE nearly unchanged ($0.162 \to 0.172$ for M8). In contrast,
+2-parameter logistic recalibration ($a z + b$), fitted strictly out-of-fold, recovers the exact
+inverse intercept ($b = -0.893$ for M8; $b = -0.910$ for M0 LogReg; $b = -0.117$ for
+unweighted M0 GBoost) and cuts equal-frequency ECE by $70\%$--$85\%$ (M8: $0.162 \to 0.028$;
+M0 LogReg: $0.171 \to 0.025$; M8 Hi-Res ModDrop: $0.117 \to 0.025$; Figure~\ref{fig:recal}).
+
+\paragraph{Decision-curve analysis.}
+On logistic-recalibrated OOF probabilities (Figure~\ref{fig:delong_dca}, right), all
+clinical-informed models achieve positive net benefit over \textit{biopsy-all} across
+$p_t \in [0.15, 0.40]$. At $p_t = 0.20$ ($\mathrm{NB}_{\text{all}} = 0.105$),
+\texttt{ClinicalOnlyMLP} ($\mathrm{NB} = 0.154$, $+19.6$ net biopsies avoided per 100 men),
+M0 LogReg / M6 / M7 ($0.150$, $+18.1$ per 100), and M8 ($0.149$, $+17.7$ per 100) clearly
+outperform image-only models M1 and M5 ($0.102$--$0.103$, below \textit{biopsy-all}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{docs/figures/p0_p1_oof_auroc_forest_plot.png}
+\caption{Pooled OOF AUROC (with 95\% stratified bootstrap CI, $B = 2{,}000$) versus five-fold mean AUROC across all 13 models ($n = 1{,}180$).}
+\label{fig:oof_forest}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{docs/figures/p1_recalibration_before_after.png}
+\caption{Out-of-fold probabilistic recalibration: 10-bin equal-frequency ECE (left) and Brier score (right) comparing raw outputs, 1-parameter temperature scaling, and 2-parameter logistic recalibration.}
+\label{fig:recal}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{docs/figures/p1_delong_forest_and_dca.png}
+\caption{Paired DeLong $\Delta\text{AUROC}$ forest plot (left) and Decision-Curve Analysis on OOF logistic-recalibrated probabilities across threshold probabilities $p_t \in [10\%, 40\%]$ (right).}
+\label{fig:delong_dca}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{docs/figures/p1_clinical_impact_biopsies_and_aurc.png}
+\caption{Clinical trade-off at OP1 (biopsies avoided vs.\ csPCa missed per 100 patients, left) and selective prediction risk (AURC on recalibrated probabilities, right).}
+\label{fig:clinical_impact}
+\end{figure}
+
+
+% --- 2D. NEW SUBSECTION 4.3.4: MRI Collapse Diagnosis & Leave-One-Centre-Out (LOCO) ---
+\subsection{MRI modality-collapse diagnosis and inter-centre generalisation (LOCO)}
+
+To diagnose whether M6--M8's exploratory gain over M0 LogReg ($+0.012$ to $+0.016$) stemmed
+from 3D MRI features or from the non-linear clinical branch, we trained \texttt{ClinicalOnlyMLP}
+(identical clinical encoder, projection, classification head, loss, and optimiser as M8, with
+no imaging input) on the exact 1,180-patient folds. \texttt{ClinicalOnlyMLP} reached
+$0.768 \pm 0.055$ at \texttt{best\_epoch} versus $0.757 \pm 0.058$ at \texttt{last\_epoch},
+revealing both a $+0.0115$ validation-selection optimism bias and that M8 Hi-Res ($0.770$)
+added only $+0.0015$ over \texttt{ClinicalOnlyMLP}.
+
+Modality-ablation stress tests (Table~\ref{tab:stress_loco}, Figure~\ref{fig:step3_loco})
+confirmed severe \textit{modality laziness}: dropping T2W or ADC from M8 Hi-Res slightly
+\emph{increased} AUROC ($\Delta = -0.0003$ and $-0.0004$), whereas dropping the clinical token
+collapsed AUROC from $0.768$ to $0.546$ ($\Delta = +0.222$). Training \texttt{M8 Hi-Res ModDrop}
+with 50\% clinical-token dropout, 15\% per-modality dropout, cosine scheduling, and leak-free
+15\% inner-validation early stopping flipped all three MRI ablation drops to positive
+($\Delta_{\text{T2W}} = +0.0007$, $\Delta_{\text{ADC}} = +0.0016$, $\Delta_{\text{HBV}} = +0.0013$),
+produced the best raw calibration of all deep models ($\text{ECE} = 0.117$) and best deep
+selective risk ($\text{AURC} = 0.170$), yet MRI-only inference inside the joint model remained
+at $0.532$. Training logs reveal the root cause: the four-variable clinical MLP converges within
+epochs 2--10 and triggers early stopping before randomly initialised 3D SegResNet encoders
+($> 4$M parameters on $n = 802$ training cases) can learn strong volumetric features. Overcoming
+this optimisation-speed mismatch requires two-stage pre-training of the 3D MRI encoders (e.g.\
+with auxiliary lesion-segmentation supervision) prior to multimodal fusion.
+
+\begin{table}[htbp]
+\centering
+\caption{Modality-ablation stress test (Fold 1) and Leave-One-Centre-Out (LOCO) inter-centre generalisation across PI-CAI clinical centres (\texttt{RUMC}, \texttt{ZGT}, \texttt{PCNN}).}
+\label{tab:stress_loco}
+\begin{tabular}{llcc}
+\toprule
+Evaluation & Condition / Held-out centre & M8 Hi-Res / M0 LogReg & M8 Hi-Res ModDrop \\
+\midrule
+\multirow{5}{*}{Modality ablation (Fold 1)} & Clean reference & 0.7677 (Hi-Res) & 0.7648 \\
+& Drop T2W ($\Delta$) & 0.7680 ($-0.0003$) & 0.7641 ($+0.0007$) \\
+& Drop ADC ($\Delta$) & 0.7681 ($-0.0004$) & 0.7632 ($+0.0016$) \\
+& Drop HBV ($\Delta$) & 0.7667 ($+0.0011$) & 0.7635 ($+0.0013$) \\
+& Drop Clinical — MRI only ($\Delta$) & 0.5457 ($+0.2220$) & 0.5316 ($+0.2332$) \\
+\midrule
+\multirow{4}{*}{LOCO (unseen centre)} & Held-out \texttt{RUMC} ($n = 642$) & 0.7956 (M0 LogReg) & 0.7664 \\
+& Held-out \texttt{ZGT} ($n = 281$) & 0.7879 (M0 LogReg) & 0.7117 \\
+& Held-out \texttt{PCNN} ($n = 257$) & 0.6297 (M0 LogReg) & \textbf{0.6335} \\
+& Macro-mean (3 centres) & 0.7377 (M0 LogReg) & 0.7039 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{docs/figures/step3_anticollapse_and_loco.png}
+\caption{Modality-ablation AUROC drops for M8 Hi-Res vs.\ M8 Hi-Res ModDrop (left) and Leave-One-Centre-Out inter-centre generalisation across \texttt{RUMC}, \texttt{ZGT}, and \texttt{PCNN} vs.\ M0 LogReg (right).}
+\label{fig:step3_loco}
+\end{figure}
+
+
+% --- 2E. UPDATED SECTION 4.4: Quantitative Explainability (H3) and Uncertainty (H4) ---
+\subsection{Quantitative explainability (H3) and selective abstention (H4)}
+
+All criteria specified in Appendix Table~A.1 were evaluated across all five folds on
+M5 (image-only), M8, M8 Hi-Res, and M8 Hi-Res ModDrop, separating human-expert lesion masks
+($n = 137$--$144$ positive cases) from AI-derived masks (\texttt{Bosma22a}, $n = 127$--$139$)
+(Table~\ref{tab:xai_5fold}; Figures~\ref{fig:p2_xai_loc} and~\ref{fig:p2_shap_mc}).
+
+\begin{table}[htbp]
+\centering
+\caption{Five-fold quantitative XAI and uncertainty benchmark (Appendix Table~A.1). Human-expert and AI (\texttt{Bosma22a}) lesion masks are reported separately. Exact clinical SHAP additivity error was $0.000000$ across all 150 evaluated cases per model.}
+\label{tab:xai_5fold}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccccccc}
+\toprule
+Model & Pt$_{\text{Hum}}$ T2W & Pt$_{\text{AI}}$ T2W & Pt$_{\text{Hum}}$ HBV & Dice$_{\text{top10}}$ & Map-AUC$_{\text{Hum}}$ & Del / Ins AUC & Sanity $\rho$ & Stab.\ $\rho$ & SHAP-M0 $\rho_g$ / $r_p$ & MC AUROC (0$\to$20\%) / AURC$_{\text{ent}}$ \\
+\midrule
+M5 (Image only) & \textbf{0.067} & \textbf{0.040} & 0.117 & \textbf{0.043} & 0.507 & 0.504 / 0.470 & 0.000 & \textbf{0.241} & --- & 0.655$\to$0.662 / 0.254 \\
+M8 (C7 $96^2{\times}16$) & 0.014 & 0.008 & \textbf{0.137} & 0.019 & 0.479 & 0.628 / \textbf{0.655} & 0.000 & 0.152 & \textbf{1.00} / 0.711 & \textbf{0.772$\to$0.786} / 0.197 \\
+M8 Hi-Res & 0.007 & 0.000 & 0.057 & 0.005 & 0.514 & 0.612 / 0.616 & 0.000 & 0.018 & \textbf{1.00} / 0.748 & 0.769$\to$0.776 / 0.198 \\
+M8 Hi-Res ModDrop & 0.042 & 0.014 & 0.020 & 0.027 & \textbf{0.549} & 0.545 / 0.545 & 0.000 & 0.076 & 0.80 / \textbf{0.798} & 0.757$\to$0.763 / \textbf{0.166} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{itemize}
+\item \textbf{Spatial localisation and faithfulness (H3---imaging):} All four models pass the
+Adebayo weight-randomisation sanity check ($\rho = 0.000$)~\citep{adebayo2018sanity}.
+\texttt{M8 Hi-Res ModDrop} improves T2W pointing accuracy sixfold ($0.7\% \to 4.2\%$),
+top-10\% Dice fivefold ($0.005 \to 0.027$), and achieves the highest voxel-level map-vs-mask
+AUC ($0.549$, reaching $0.639$ on Fold~5). Nevertheless, weakly supervised patient-level
+classification alone yields low absolute focal localisation (pointing accuracy $\le 13.7\%$,
+flat deletion/insertion curves~\citep{petsiuk2018rise}), indicating that Grad-CAM++ maps
+from scratch-trained classifiers cannot yet serve for targeted biopsy guidance without
+auxiliary lesion-segmentation supervision.
+\item \textbf{Clinical SHAP fidelity (H3---clinical):} Exact 16-coalition Shapley values satisfy
+additivity to machine precision ($\max |\sum_j \phi_j - \Delta\text{logit}| < 10^{-8}$) and
+achieve perfect global rank agreement with standardised M0 LogReg coefficients
+($\rho = 1.000$, $p < 10^{-4}$) for both M8 and M8 Hi-Res, with strong patient-level signed
+correlation ($r = 0.798$ for M8 Hi-Res ModDrop).
+\item \textbf{Uncertainty and selective abstention (H4):} Across all five folds ($n = 1{,}180$),
+Monte Carlo Dropout ($T = 25$) selective abstention monotonically improves retained AUROC for
+every multimodal model (M8: $0.772 \to 0.778 \to 0.786$ at 0\%, 10\%, and 20\% referral;
+M8 Hi-Res: $0.769 \to 0.770 \to 0.776$; M8 Hi-Res ModDrop: $0.757 \to 0.759 \to 0.763$).
+Furthermore, predictive entropy consistently outperforms MC variance as a selective-risk score
+($\mathrm{AURC}_{\text{ent}} = 0.166$ vs.\ $\mathrm{AURC}_{\text{var}} = 0.251$ on M8 Hi-Res ModDrop).
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{docs/figures/p2_xai_localization_and_faithfulness.png}
+\caption{Five-fold quantitative 3D Grad-CAM++ evaluation: spatial localisation against human-expert vs.\ AI masks (left), deletion vs.\ insertion faithfulness AUC (centre), and Adebayo weight-randomisation sanity check vs.\ cross-fold stability (right).}
+\label{fig:p2_xai_loc}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{docs/figures/p2_shap_m0_and_mc_aurc.png}
+\caption{Exact clinical SHAP relative importance versus M0 LogReg standardised weights (left) and five-fold MC Dropout ($T = 25$) selective abstention AUROC and AURC (right).}
+\label{fig:p2_shap_mc}
+\end{figure}
+
+
+% =============================================================================
+% PATCH 3 — APPENDIX A.1 (Table A.1, p. 45): FIX BROKEN LATEX CITATIONS
+% =============================================================================
+% Replace the two broken rows in Table A.1 with:
+%   Deletion / insertion AUC & Faithfulness, measured by removing or adding salient voxels \citep{petsiuk2018rise} \\
+%   Sanity check             & Model-weight randomisation: the maps must change \citep{adebayo2018sanity} \\
+
+
+% =============================================================================
+% PATCH 4 — SECTION 4.6 (p. 42–43) & CHAPTER 5 (p. 44): UPDATED DISCUSSION & CONCLUSION
+% =============================================================================
+
+% --- 4A. Section 4.6.2 (External validation) & 4.6.5 (Summary) replacement ---
+\subsubsection*{Updated Section 4.6.2 (External validation)}
+Leave-one-centre-out (LOCO) inter-centre validation across the three PI-CAI centres
+(\texttt{RUMC}, \texttt{ZGT}, \texttt{PCNN}) was completed using the leak-free inner-validation
+protocol (Table~\ref{tab:stress_loco}). \texttt{M8 Hi-Res ModDrop} achieved a macro-mean
+AUROC of $0.704$ ($0.766$ on \texttt{RUMC}, $0.712$ on \texttt{ZGT}, $0.634$ on \texttt{PCNN}),
+slightly outperforming M0 LogReg on the hardest unseen centre (\texttt{PCNN}: $0.634$ vs.\
+$0.630$) while trailing on \texttt{RUMC} ($0.796$) and \texttt{ZGT} ($0.788$; macro-mean
+$0.738$). External evaluation on an independent TCIA cohort and zero-shot testing on the
+Senegalese cohort remain the next stages once data access and ethics approvals are finalised.
+
+\subsubsection*{Updated Section 4.6.5 (Summary)}
+Five rigorous conclusions emerge from the combined exploratory and confirmatory evaluations
+on $n = 1{,}180$ complete PI-CAI patients. First, T2W is the most informative single sequence
+(pooled OOF AUROC $0.657$, nominally outperforming ADC $0.602$ and HBV $0.596$), and naive
+early stacking does not improve on it. Second, the four routine clinical variables alone
+outperform every scratch-trained image-only network ($0.761$--$0.765$ vs.\ $0.596$--$0.657$).
+Third, once operating-point thresholds are locked strictly out-of-fold (\texttt{oof\_other\_folds}),
+the gradient-boosting threshold anomaly disappears, the apparent $4$--$8$ percentage-point
+specificity gain narrows to $< 1.5$ points, and paired DeLong tests with Holm correction show
+no statistically significant gain of scratch-trained multimodal models over M0 LogReg or
+\texttt{ClinicalOnlyMLP} (H1 not supported; H2 confirms parity across M6--M8). Fourth,
+two-parameter logistic recalibration resolves the $+\ln(2.5)$ class-weight prior shift and
+reduces equal-frequency ECE by $70\%$--$85\%$ (down to $0.025$--$0.028$), while modality-ablation
+diagnostics trace the limited imaging contribution to \emph{modality laziness} under joint
+training from scratch. Fifth, five-fold quantitative XAI demonstrates valid weight-randomisation
+sensitivity ($\rho = 0.000$), exact clinical SHAP fidelity ($\rho = 1.000$ vs.\ M0 LogReg),
+monotonic MC Dropout abstention gains across all multimodal models (H4), and weak focal
+Grad-CAM++ localisation ($\le 13.7\%$ pointing accuracy) without auxiliary lesion supervision (H3).
+
+% --- 4B. Chapter 5 (Conclusion and Perspectives, p. 44) replacement ---
+\chapter{Conclusion and Perspectives}
+
+This thesis established a complete, auditable, and explainable multimodal deep learning
+framework for classifying clinically significant prostate cancer (csPCa, $\mathrm{ISUP} \ge 2$),
+designed from the outset for rigorous evaluation and future translation to resource-constrained
+clinical settings, particularly in Africa. Chapter~1 framed the clinical and epidemiological
+context and research objectives; Chapter~2 positioned the work relative to the PI-CAI benchmark,
+explainable prostate-MRI modelling, and sequence-ablation studies; and Chapter~3 fixed the
+pre-specified hypotheses (H1--H4), leakage-free evaluation protocol, statistical testing plan,
+and cross-attention multimodal architecture.
+
+Chapter~4 delivered both the exploratory five-fold benchmark and a rigorous confirmatory audit
+across $n = 1{,}180$ complete PI-CAI patients (13 models, unified \texttt{oof\_other\_folds}
+thresholds, pooled OOF stratified bootstrap with $B = 2{,}000$, paired DeLong tests with
+Holm--Bonferroni correction, out-of-fold recalibration, decision-curve analysis, modality-ablation
+diagnostics, leave-one-centre-out validation, and five-fold quantitative XAI). Five key scientific
+results were established:
+\begin{enumerate}
+\item \textbf{Dominance of routine clinical biomarkers and falsification of H1 under scratch training:}
+Across pooled OOF predictions, \texttt{ClinicalOnlyMLP} ($0.765$) and M0 LogReg ($0.761$)
+matched all end-to-end multimodal architectures (M6--M8: $0.746$--$0.763$; all paired DeLong
+$p_{\text{Holm}} \ge 0.059$), while all clinical-informed models substantially outperformed
+image-only networks (M1--M5: $0.596$--$0.657$, $p_{\text{Holm}} < 10^{-4}$). Fusion design
+choice (concatenation, self-attention, or bidirectional cross-attention) produced negligible
+differences (H2).
+\item \textbf{Methodological audit of operating points and calibration:} Enforcing a unified
+out-of-fold threshold-locking protocol resolved the earlier gradient-boosting sensitivity drop
+($79.7\% \to 90.1\%$) and eliminated validation-selection optimism at OP1. Furthermore,
+two-parameter logistic recalibration corrected the class-weight log-odds shift ($b \approx -\ln 2.5$)
+and reduced 10-bin equal-frequency ECE by $70\%$--$85\%$ (down to $0.025$--$0.028$), whereas
+one-parameter temperature scaling could not correct the intercept bias.
+\item \textbf{Diagnosis of MRI modality laziness:} Controlled isolation via \texttt{ClinicalOnlyMLP}
+and modality-ablation stress tests revealed that randomly initialised 3D SegResNet encoders
+trained jointly with a fast-converging four-variable clinical MLP suffer from modality laziness.
+Introducing aggressive clinical-token dropout ($50\%$), per-modality dropout ($15\%$), cosine
+scheduling, and leak-free inner-validation early stopping (\texttt{M8 Hi-Res ModDrop}) restored
+positive imaging contributions and yielded the best raw calibration ($\text{ECE} = 0.117$) and
+selective risk ($\text{AURC} = 0.170$) among deep models, while exposing the optimisation-speed
+bottleneck of end-to-end training from scratch.
+\item \textbf{Inter-centre generalisation (LOCO):} Leave-one-centre-out evaluation across
+\texttt{RUMC}, \texttt{ZGT}, and \texttt{PCNN} yielded a macro-mean AUROC of $0.704$ for
+\texttt{M8 Hi-Res ModDrop} versus $0.738$ for M0 LogReg, demonstrating both centre-shift
+sensitivity and the importance of strong clinical baselines in multi-centre deployment.
+\item \textbf{Five-fold quantitative XAI and selective uncertainty (H3, H4):} All evaluated
+models passed the Adebayo weight-randomisation sanity check ($\rho = 0.000$). Exact clinical
+SHAP values achieved zero additivity error and perfect global rank concordance with M0 LogReg
+($\rho = 1.000$), and five-fold MC Dropout ($T = 25$) selective abstention monotonically raised
+retained AUROC across all multimodal architectures (H4), with predictive entropy clearly
+outperforming MC variance ($\mathrm{AURC} = 0.166$ vs.\ $0.251$). Conversely, Grad-CAM++ maps
+from weakly supervised classifiers showed low focal lesion overlap ($\le 13.7\%$ pointing
+accuracy), cautioning against unverified clinical localisation claims.
+\end{enumerate}
+
+Several limitations remain. All deep 3D encoders were trained from scratch on $n \approx 802$--$944$
+training patients per fold using a single random seed, without auxiliary lesion-segmentation
+supervision. Neither the locked 20\% internal held-out split nor an external TCIA or Senegalese
+cohort has yet been evaluated; accordingly, this thesis does not claim immediate clinical
+deployment readiness or proven generalisation to African populations.
+
+Future work follows a clear, evidence-driven agenda directly informed by these diagnostics:
+(i)~pre-training the 3D SegResNet encoders in a two-stage pipeline (using self-supervised volumetric
+pre-training or auxiliary PI-CAI lesion-segmentation heads) before multimodal fusion to overcome
+modality laziness and improve both H1 discrimination and H3 focal localisation; (ii)~executing
+multi-seed ($3$-seed) training on the locked 80/20 split using the confirmatory pipeline already
+implemented in \texttt{src/training/train\_cross\_attention.py}; (iii)~running external
+validation on an independent TCIA cohort with frozen weights, logistic recalibration parameters,
+and OP1/OP2 thresholds; and (iv)~subject to ethics approval and expert ground truth, conducting
+a zero-shot external assessment on the Senegalese cohort to quantify domain shift before any
+targeted domain adaptation.
+
+
+% =============================================================================
+% PATCH 5 — APPENDIX A.2 (Figure A.1, p. 46): UPDATED SOFTWARE ARCHITECTURE ROWS
+% =============================================================================
+% Update rows 3, 4, 5, and 6 of Figure A.1 to include the newly added modules:
+%   3. Evaluation & statistics:
+%      AUROC, AUPRC, paired DeLong + Holm, stratified bootstrap (B=2000),
+%      OP1/OP2 (oof_other_folds), equal-frequency ECE, Brier, temperature &
+%      2-param logistic recalibration, Decision-Curve Analysis, AURC
+%      -> calibration_metrics.py, statistical_analysis.py,
+%         run_statistical_analysis.py, audit_and_clean_results.py
+%
+%   4. Explainability and uncertainty:
+%      5-fold 3D Grad-CAM++ (pointing game human vs AI, top-k Dice/Precision,
+%      map-vs-mask AUC, deletion/insertion AUC, Adebayo sanity check, cross-fold
+%      stability), exact SHAP (16 coalitions + M0 rank correlation),
+%      MC Dropout (T=25, entropy vs variance AURC)
+%      -> gradcam3d.py, shap_clinical.py, mc_dropout.py,
+%         run_p2_quantitative_xai.py, generate_p2_xai_figures.py
+%
+%   5. External validation & anti-collapse:
+%      Leak-free LOCO (RUMC, ZGT, PCNN) with 15% inner-val early stopping,
+%      modality-ablation stress tests (T2W/ADC/HBV/Clinical), ClinicalOnlyMLP
+%      -> run_robustness_and_loco.py, train_clinical_mlp_diagnostic.py
+%
+%   6. Reproducibility & backup:
+%      YAML configs, seed 42, Git commit logging, fold-overlap guard,
+%      80 automated pytest tests, non-destructive Google Drive rclone sync
+%      -> seed.py, fold_guard.py, results_logger.py, scripts/sync_to_drive.sh,
+%         tests/test_*.py

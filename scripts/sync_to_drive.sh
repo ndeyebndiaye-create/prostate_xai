@@ -34,9 +34,9 @@ if [[ -d "${REPO_ROOT}/logs" ]]; then
   echo "  ✓ logs/ sauvegardé"
 fi
 
-if [[ -f "${REPO_ROOT}/docs/JOURNAL_AUDIT_P0_P1_ET_ANTICOLLAPSE.md" ]]; then
-  rclone copy "${REPO_ROOT}/docs/JOURNAL_AUDIT_P0_P1_ET_ANTICOLLAPSE.md" "${REMOTE_BASE}/docs" "${RCLONE_FLAGS[@]}"
-  echo "  ✓ docs/JOURNAL_AUDIT_P0_P1_ET_ANTICOLLAPSE.md sauvegardé"
+if [[ -d "${REPO_ROOT}/docs" ]]; then
+  rclone copy "${REPO_ROOT}/docs" "${REMOTE_BASE}/docs" --include "*.md" --include "*.tex" "${RCLONE_FLAGS[@]}"
+  echo "  ✓ docs/ (*.md, *.tex) sauvegardé"
 fi
 
 if [[ -d "${REPO_ROOT}/docs/figures" ]]; then
