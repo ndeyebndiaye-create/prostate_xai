@@ -67,6 +67,7 @@ def train_one_fold(
     experiment: str = "",
     fold: int = 0,
     modality_dropout_prob: float = 0.0,
+    clinical_dropout_prob: float = 0.0,
 ) -> tuple[float, list[float], list[int]]:
     """
     Train one fold for `n_epochs`, track best validation AUROC, and persist
@@ -113,14 +114,22 @@ def train_one_fold(
                 clin = None
                 labels = labels.to(device)
 
-            # Optional training-time Modality Dropout (Section 3.4.4)
+            # Optional training-time Modality Dropout (Section 3.4.4) and
+            # targeted Clinical Branch Dropout (P0.3 anti-collapse regularizer)
             avail_mask = None
-            if modality_dropout_prob > 0.0:
+            if modality_dropout_prob > 0.0 or (clinical_dropout_prob > 0.0 and clin is not None):
                 b_sz, n_mod = images.shape[0], images.shape[1]
                 n_tok = n_mod + (1 if clin is not None else 0)
-                keep = (
-                    torch.rand((b_sz, n_tok), device=device) >= modality_dropout_prob
-                ).float()
+                keep = torch.ones((b_sz, n_tok), device=device, dtype=torch.float32)
+                if modality_dropout_prob > 0.0:
+                    keep = (
+                        torch.rand((b_sz, n_tok), device=device) >= modality_dropout_prob
+                    ).float()
+                if clinical_dropout_prob > 0.0 and clin is not None:
+                    keep_clin = (
+                        torch.rand((b_sz,), device=device) >= clinical_dropout_prob
+                    ).float()
+                    keep[:, n_mod] = keep[:, n_mod] * keep_clin
                 # Ensure at least one modality remains active per patient
                 all_dropped = keep.sum(dim=1) == 0
                 if all_dropped.any():
@@ -201,6 +210,7 @@ def run_cross_attention_cv(
     align_to_t2w: bool = True,
     target_shape: tuple[int, int, int] = (96, 96, 16),
     modality_dropout_prob: float = 0.0,
+    clinical_dropout_prob: float = 0.0,
     seed: int = 42,
     config_file: str = "argparse",
 ) -> list[float]:
@@ -319,6 +329,7 @@ def run_cross_attention_cv(
             experiment=exp_name,
             fold=fold_num,
             modality_dropout_prob=modality_dropout_prob,
+            clinical_dropout_prob=clinical_dropout_prob,
         )
         fold_aurocs.append(best_auroc)
 
@@ -388,6 +399,13 @@ if __name__ == "__main__":
         "--target_shape", nargs=3, type=int, default=[96, 96, 16]
     )
     parser.add_argument("--modality_dropout_prob", type=float, default=0.0)
+    parser.add_argument(
+        "--clinical_dropout_prob",
+        type=float,
+        default=0.0,
+        help="Probability of dropping ONLY the clinical token during training "
+             "to prevent MRI modality collapse (P0.3).",
+    )
     parser.add_argument("--seed", type=int, default=42)
 
     pre_args, _ = parser.parse_known_args()
@@ -417,6 +435,7 @@ if __name__ == "__main__":
         align_to_t2w=bool(args.align_to_t2w),
         target_shape=tuple(args.target_shape),
         modality_dropout_prob=args.modality_dropout_prob,
+        clinical_dropout_prob=args.clinical_dropout_prob,
         seed=args.seed,
         config_file=str(args.config) if args.config else "argparse",
     )

@@ -134,3 +134,49 @@ class ClinicalEncoderMLP(nn.Module):
     def forward(self, clin: torch.Tensor) -> torch.Tensor:
         """Encode `[B, 4]` -> `[B, hidden_dim]` (default 64)."""
         return self.net(clin)
+
+
+class ClinicalOnlyMLPNet(nn.Module):
+    """
+    P0.3 Diagnostic Baseline — Clinical-Only Neural Classifier mirroring the exact
+    clinical branch + projection + classification head of `MultimodalCrossAttentionNet`:
+
+        ClinicalEncoderMLP(4 -> hidden_dim -> hidden_dim)
+        -> Linear(hidden_dim -> fusion_dim) + LayerNorm + GELU
+        -> LayerNorm(fusion_dim) + Dropout + Linear(fusion_dim -> n_classes)
+
+    Purpose: isolate how much of `M8`'s AUROC gain over `M0 LogReg` (0.775 vs 0.762)
+    comes from the non-linear clinical MLP + weighted CE + AdamW regularization alone
+    versus true 3D MRI feature extraction.
+    """
+
+    def __init__(
+        self,
+        in_features: int = 4,
+        hidden_dim: int = 64,
+        fusion_dim: int = 128,
+        dropout: float = 0.15,
+        n_classes: int = 2,
+    ):
+        super().__init__()
+        self.clinical_encoder = ClinicalEncoderMLP(
+            in_features=in_features,
+            hidden_dim=hidden_dim,
+            dropout=dropout,
+        )
+        self.clinical_proj = nn.Sequential(
+            nn.Linear(hidden_dim, fusion_dim),
+            nn.LayerNorm(fusion_dim),
+            nn.GELU(),
+        )
+        self.classifier = nn.Sequential(
+            nn.LayerNorm(fusion_dim),
+            nn.Dropout(dropout),
+            nn.Linear(fusion_dim, n_classes),
+        )
+
+    def forward(self, clin: torch.Tensor) -> torch.Tensor:
+        """Classify `[B, 4]` clinical features -> `[B, n_classes]` logits."""
+        h = self.clinical_encoder(clin)
+        z = self.clinical_proj(h)
+        return self.classifier(z)
