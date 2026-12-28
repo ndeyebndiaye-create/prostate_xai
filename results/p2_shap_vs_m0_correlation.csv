@@ -1,0 +1,4 @@
+experiment,n_patients_5fold,shap_mean_abs_patient_age,shap_mean_abs_log_psa,shap_mean_abs_psad,shap_mean_abs_prostate_volume,m0_abs_beta_patient_age,m0_abs_beta_log_psa,m0_abs_beta_psad,m0_abs_beta_prostate_volume,global_spearman_rho,global_spearman_p,mean_patient_spearman_rho,mean_patient_pearson_r,max_additivity_error
+phase5_c7_cross_attention_clinical,150,0.258457,0.318062,0.243376,0.326026,0.531764,0.73088,0.005369,0.931122,1.0,0.0,0.657333,0.711217,0.0
+phase5_c7_cross_attention_clinical_hires,150,0.243235,0.287723,0.171995,0.31936,0.531764,0.73088,0.005369,0.931122,1.0,0.0,0.678667,0.747599,0.0
+phase5_c7_cross_attention_clinical_hires_moddrop,150,0.298136,0.280151,0.113642,0.338985,0.531764,0.73088,0.005369,0.931122,0.8,0.2,0.745333,0.797918,0.0

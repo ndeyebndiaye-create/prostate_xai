@@ -75,39 +75,25 @@ L'inspection visuelle détaillée de la figure de référence [`docs/figures/xai
 
 ---
 
-## 3. Guide d'Exécution Pas-à-Pas pour Demain
+## 3. Statut d'Exécution & Résultats Acquis (Mis à jour le 28 décembre 2026)
 
-Tout est prêt pour lancer l'exécution dès demain en une seule commande :
+Les campagnes Hi-Res et XAI sont **terminées** et enregistrées dans `results/` :
 
-### Scénario 1 : Exécution Complète sur GPU (RunPod) — Entraînement Hi-Res + XAI
+1. **`M8 Hi-Res` (`phase5_c7_cross_attention_clinical_hires`, `128×128×20`)** :
+   - 5-Fold CV (`N = 1 180`) : **AUROC = `0.7698 ± 0.0558`** (`ddof=1`), OOF agrégé = `0.7514 [0.722, 0.782]`.
+   - OP1 équitable (`oof_other_folds`) : `Sens@90 = 0.910`, `Spec@90 = 0.372`, `ECE logistique = 0.0658`.
+2. **`M8 Hi-Res ModDrop` (`phase5_c7_cross_attention_clinical_hires_moddrop`, `128×128×20`, `inner_val=15 %`, `clinical_dropout_prob=0.50`, `cosine LR`)** :
+   - 5-Fold CV sans fuite : **AUROC = `0.7601 ± 0.0454`** (`ddof=1`), meilleure calibration native (`ECE brut = 0.1165`, `ECE logistique = 0.0253`) et meilleur `AURC` des modèles profonds (`0.1699`).
+   - Validation inter-centres **LOCO** (`results/robustness_and_loco_table5_2.csv`) : `RUMC = 0.7664`, `ZGT = 0.7117`, `PCNN = 0.6335`.
+3. **Évaluation XAI quantitative 5-fold (`H3`, `H4`, Tableau A.1)** :
+   - Exécutée via `scripts/run_p2_quantitative_xai.py` sur `M5`, `M8`, `M8 Hi-Res` et `M8 Hi-Res ModDrop` (`Pointing Accuracy` `human_expert` vs `AI`, `Top-10% Overlap`, `Map-vs-Mask AUC`, `Deletion/Insertion AUC`, `Sanity Check` Adebayo, `Stability`, `SHAP vs M0`, `MC Dropout AURC`) → résultats dans `results/p2_xai_5fold_quantitative.csv` et `results/p2_shap_vs_m0_correlation.csv`.
+   - Toutes les figures statiques ont été régénérées en **anglais académique (300 DPI)** dans `docs/figures/`.
 
-1. **Démarrer le pod RunPod** et se connecter en SSH.
-2. **Synchroniser le code à jour** :
-   ```bash
-   cd /workspace
-   git pull origin main
-   ```
-3. **Lancer le script maître tout-en-un** :
-   ```bash
-   bash scripts/run_hires_pipeline_and_xai.sh
-   ```
-   *Ce script exécute successivement :*
-   - **Étape 1/4** : L'entraînement 5-fold CV du modèle C7 Haute Résolution ($128 \times 128 \times 20$, `batch_size=4`, AMP FP16).
-   - **Étape 2/4** : L'évaluation de la calibration et des métriques verrouillées (@90 % sensibilité et Youden).
-   - **Étape 3/4** : La génération des visuels XAI Grad-CAM++ nets et contrastés (avec contours de lésion et masquage anatomique transparent).
-   - **Étape 4/4** : La régénération automatique de toutes les figures d'entraînement comparatives (`training_all_models_comparison.png`, `training_clinical_and_calibration_tradeoff.png`, `training_epoch_learning_curves.png`).
-
----
-
-### Scénario 2 : Régénération Immédiate des Visuels XAI Nets (Sans Réentraînement Long)
-
-Si vous souhaitez régénérer immédiatement les figures contrastées à partir d'un checkpoint existant :
-
+Commandes de reproduction :
 ```bash
-# Sur votre machine locale ou sur le serveur :
-.venv/bin/python -m scripts.run_xai_and_uncertainty \
-    --experiment phase5_c7_cross_attention_clinical \
-    --use_clinical
+python3 -m src.training.train_cross_attention --config configs/phase5_c7_hires_moddrop.yaml --sync_to_drive
+python3 -m scripts.run_p2_quantitative_xai --data_root /workspace/data --checkpoints_root /workspace/checkpoints
+python3 -m scripts.generate_p2_xai_figures
 ```
 
 ---

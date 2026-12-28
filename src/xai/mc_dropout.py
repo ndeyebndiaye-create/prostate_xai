@@ -133,3 +133,32 @@ def evaluate_selective_abstention(
             }
         )
     return curve
+
+
+def evaluate_mc_dropout_aurc(
+    labels: list[int] | np.ndarray,
+    mean_probs: list[float] | np.ndarray,
+    var_probs: list[float] | np.ndarray,
+    entropies: list[float] | np.ndarray | None = None,
+    threshold: float = 0.5,
+) -> dict[str, float]:
+    """
+    Compute Area Under the Risk-Coverage Curve (AURC) and Excess-AURC (E-AURC)
+    ranking abstention by MC Dropout variance (`var_probs`) vs predictive entropy
+    (Thesis Appendix A.1, Table A.1).
+    """
+    from src.utils.statistical_analysis import compute_risk_coverage_and_aurc
+
+    rc_var = compute_risk_coverage_and_aurc(
+        labels, mean_probs, uncertainty=var_probs, threshold=threshold
+    )
+    rc_ent = compute_risk_coverage_and_aurc(
+        labels, mean_probs, uncertainty=entropies, threshold=threshold
+    )
+    return {
+        "aurc_mc_var": float(rc_var["aurc"]),
+        "e_aurc_mc_var": float(rc_var["e_aurc"]),
+        "aurc_entropy": float(rc_ent["aurc"]),
+        "e_aurc_entropy": float(rc_ent["e_aurc"]),
+        "full_risk": float(rc_var["full_risk"]),
+    }

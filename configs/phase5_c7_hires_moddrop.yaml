@@ -35,4 +35,7 @@ target_shape:
   - 20
 modality_dropout_prob: 0.15
 clinical_dropout_prob: 0.50
+inner_val_ratio: 0.15
+early_stopping_patience: 8
+lr_scheduler: cosine
 seed: 42

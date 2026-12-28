@@ -71,3 +71,9 @@ timestamp,experiment,modality,fold,auroc,mean_auroc,std_auroc,n_folds,git_hash,s
 2026-12-28T17:09:41+00:00,clinical_only_mlp,clin_4vars,4,0.824516,0.768312,0.048842,5,851969d,42,scripts/train_clinical_mlp_diagnostic.py
 2026-12-28T17:09:41+00:00,clinical_only_mlp,clin_4vars,5,0.770644,0.768312,0.048842,5,851969d,42,scripts/train_clinical_mlp_diagnostic.py
 2026-12-28T17:09:41+00:00,clinical_only_mlp,clin_4vars,summary,0.768312,0.768312,0.048842,5,851969d,42,scripts/train_clinical_mlp_diagnostic.py
+2026-12-28T19:21:57+00:00,phase5_c7_cross_attention_clinical_hires_moddrop,t2w+adc+hbv+clin,1,0.765257,0.760117,0.040595,5,99dd0d0,42,configs/phase5_c7_hires_moddrop.yaml
+2026-12-28T19:21:57+00:00,phase5_c7_cross_attention_clinical_hires_moddrop,t2w+adc+hbv+clin,2,0.789808,0.760117,0.040595,5,99dd0d0,42,configs/phase5_c7_hires_moddrop.yaml
+2026-12-28T19:21:57+00:00,phase5_c7_cross_attention_clinical_hires_moddrop,t2w+adc+hbv+clin,3,0.684801,0.760117,0.040595,5,99dd0d0,42,configs/phase5_c7_hires_moddrop.yaml
+2026-12-28T19:21:57+00:00,phase5_c7_cross_attention_clinical_hires_moddrop,t2w+adc+hbv+clin,4,0.800848,0.760117,0.040595,5,99dd0d0,42,configs/phase5_c7_hires_moddrop.yaml
+2026-12-28T19:21:57+00:00,phase5_c7_cross_attention_clinical_hires_moddrop,t2w+adc+hbv+clin,5,0.759869,0.760117,0.040595,5,99dd0d0,42,configs/phase5_c7_hires_moddrop.yaml
+2026-12-28T19:21:57+00:00,phase5_c7_cross_attention_clinical_hires_moddrop,t2w+adc+hbv+clin,summary,0.760117,0.760117,0.040595,5,99dd0d0,42,configs/phase5_c7_hires_moddrop.yaml

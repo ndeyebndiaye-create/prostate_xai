@@ -71,10 +71,13 @@ PLANNED_COMPARISONS: list[tuple[str, str, str]] = [
     ("H1_M6_vs_M0_LogReg", "phase5_c5_concat_clinical", "clinical_logreg"),
     ("H1_M8HiRes_vs_M0_LogReg", "phase5_c7_cross_attention_clinical_hires", "clinical_logreg"),
     ("H1_M8HiRes_vs_ClinicalMLP", "phase5_c7_cross_attention_clinical_hires", "clinical_only_mlp"),
+    ("H1_M8ModDrop_vs_M0_LogReg", "phase5_c7_cross_attention_clinical_hires_moddrop", "clinical_logreg"),
+    ("H1_M8ModDrop_vs_ClinicalMLP", "phase5_c7_cross_attention_clinical_hires_moddrop", "clinical_only_mlp"),
     # Fusion & resolution ablations
     ("Abl_M8_vs_M6_Concat", "phase5_c7_cross_attention_clinical", "phase5_c5_concat_clinical"),
     ("Abl_M8_vs_M7_SelfAttn", "phase5_c7_cross_attention_clinical", "phase5_c6_attention_clinical"),
     ("Abl_M8HiRes_vs_M8", "phase5_c7_cross_attention_clinical_hires", "phase5_c7_cross_attention_clinical"),
+    ("Abl_M8ModDrop_vs_M8HiRes", "phase5_c7_cross_attention_clinical_hires_moddrop", "phase5_c7_cross_attention_clinical_hires"),
     ("Abl_ClinicalMLP_vs_LogReg", "clinical_only_mlp", "clinical_logreg"),
     # Unimodal MRI comparisons
     ("Img_M1_T2W_vs_M2_ADC", "phase1_t2w_only", "phase1_adc_only"),

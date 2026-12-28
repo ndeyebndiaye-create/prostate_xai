@@ -390,6 +390,7 @@ def run_cross_attention_cv(
     early_stopping_patience: int = 0,
     lr_scheduler: str = "none",
     loss_type: str = "cross_entropy",
+    sync_to_drive: bool = False,
     seed: int = 42,
     config_file: str = "argparse",
 ) -> list[float]:
@@ -591,6 +592,13 @@ def run_cross_attention_cv(
 
         log_fold_confusion_matrix(best_labels, best_probs, fold=fold_num)
 
+        if sync_to_drive:
+            import subprocess
+            sync_script = Path(__file__).resolve().parents[2] / "scripts" / "sync_to_drive.sh"
+            if sync_script.exists():
+                print(f"  [Drive Sync] Sauvegarde post-fold {fold_num} vers Google Drive...", flush=True)
+                subprocess.run(["bash", str(sync_script)], check=False)
+
         if device.type == "cuda":
             torch.cuda.empty_cache()
 
@@ -679,6 +687,12 @@ if __name__ == "__main__":
         choices=["cross_entropy", "bce_with_logits"],
         default="cross_entropy",
     )
+    parser.add_argument(
+        "--sync_to_drive",
+        action="store_true",
+        default=False,
+        help="Automatically run scripts/sync_to_drive.sh after each completed fold.",
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
         "--seeds",
@@ -729,6 +743,7 @@ if __name__ == "__main__":
             early_stopping_patience=args.early_stopping_patience,
             lr_scheduler=args.lr_scheduler,
             loss_type=args.loss_type,
+            sync_to_drive=bool(args.sync_to_drive),
             seed=s,
             config_file=str(args.config) if args.config else "argparse",
         )

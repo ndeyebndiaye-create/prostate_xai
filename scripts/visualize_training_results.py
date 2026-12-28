@@ -34,23 +34,25 @@ CLINICAL_CSV = REPO_ROOT / "results" / "clinical_and_calibration_metrics.csv"
 LOGS_DIR = REPO_ROOT / "logs"
 
 PRETTY_NAMES = {
-    "phase1_hbv_only": "C3 — HBV seul (SimpleCNN3D)",
-    "phase1_adc_only": "C2 — ADC seul (SimpleCNN3D)",
-    "phase1_t2w_only": "C1 — T2W seul (SimpleCNN3D)",
-    "fusion_simple": "C4 — Fusion précoce (T2W+ADC+HBV)",
-    "phase4_segresnet_cross_attention": "Phase 4 — SegResNet 3D + Cross-Attn (Image seule)",
-    "clinical_gboost": "Clinique seule — Gradient Boosting",
-    "clinical_logreg": "Clinique seule — Régression Logistique (Guerbet)",
-    "phase5_c5_concat_clinical": "C5 — SegResNet 3D + Clinique (Concaténation)",
-    "phase5_c6_attention_clinical": "C6 — SegResNet 3D + Clinique (Self-Attention)",
-    "phase5_c7_cross_attention_clinical": "C7 Baseline (Crop 96x96x16)",
-    "phase5_c7_cross_attention_clinical_hires": "C7 Hi-Res (128x128x20, FOV étendu)",
+    "phase1_hbv_only": "M3 — HBV Only (SimpleCNN3D)",
+    "phase1_adc_only": "M2 — ADC Only (SimpleCNN3D)",
+    "phase1_t2w_only": "M1 — T2W Only (SimpleCNN3D)",
+    "fusion_simple": "M4 — Early Fusion (T2W+ADC+HBV)",
+    "phase4_segresnet_cross_attention": "M5 — 3D SegResNet + Cross-Attn (Image Only)",
+    "clinical_gboost": "M0 — Clinical Only (Gradient Boosting)",
+    "clinical_logreg": "M0 — Clinical Only (Logistic Regression)",
+    "clinical_only_mlp": "Diagnostic — ClinicalOnlyMLP",
+    "phase5_c5_concat_clinical": "M6 — C5 3D SegResNet + Clinical (Concat)",
+    "phase5_c6_attention_clinical": "M7 — C6 3D SegResNet + Clinical (Self-Attn)",
+    "phase5_c7_cross_attention_clinical": "M8 — C7 Baseline (96×96×16)",
+    "phase5_c7_cross_attention_clinical_hires": "M8 Hi-Res (128×128×20, Extended FOV)",
+    "phase5_c7_cross_attention_clinical_hires_moddrop": "M8 Hi-Res ModDrop (Anti-Collapse)",
 }
 
 
 def plot_all_models_comparison() -> None:
     if not BASELINES_CSV.exists():
-        print(f"[visualize] Fichier introuvable : {BASELINES_CSV}")
+        print(f"[visualize] File not found: {BASELINES_CSV}")
         return
 
     df = pd.read_csv(BASELINES_CSV)
@@ -69,7 +71,7 @@ def plot_all_models_comparison() -> None:
         if "seaborn-v0_8-whitegrid" in plt.style.available
         else "default"
     )
-    fig, axes = plt.subplots(1, 2, figsize=(16, 6.5), gridspec_kw={"width_ratios": [1.35, 1.0]})
+    fig, axes = plt.subplots(1, 2, figsize=(16, 6.8), gridspec_kw={"width_ratios": [1.35, 1.0]})
 
     # ── Panel A : Horizontal Bar Chart of Mean AUROC ± SD + Fold Dots ────────
     exps = summary_df["experiment"].tolist()
@@ -79,14 +81,16 @@ def plot_all_models_comparison() -> None:
 
     palette = []
     for e in exps:
-        if "hires" in e:
+        if "moddrop" in e:
+            palette.append("#8e44ad")  # Purple for ModDrop anti-collapse
+        elif "hires" in e:
             palette.append("#008080")  # Dark Teal for C7 Hi-Res
         elif "clinical" in e and "phase5" not in e:
             palette.append("#d95f02")  # Orange for clinical-only
         elif "phase5" in e or "phase4" in e:
             palette.append("#1b9e77")  # Green/Teal for SegResNet / Cross-Attention
         else:
-            palette.append("#2b5c8f")  # Blue for C1-C4 image baselines
+            palette.append("#2b5c8f")  # Blue for M1-M4 image baselines
 
     y_pos = np.arange(len(exps))
     bars = axes[0].barh(
@@ -111,7 +115,7 @@ def plot_all_models_comparison() -> None:
             edgecolors="black",
             s=42,
             zorder=4,
-            label="Plis individuels (Folds 1–5)" if i == 0 else None,
+            label="Individual Folds (Folds 1–5)" if i == 0 else None,
         )
 
     for bar, m, s in zip(bars, means, stds):
@@ -125,13 +129,13 @@ def plot_all_models_comparison() -> None:
             fontweight="bold",
         )
 
-    axes[0].axvline(0.50, color="gray", linestyle=":", linewidth=1.3, label="Hasard (0.50)")
+    axes[0].axvline(0.50, color="gray", linestyle=":", linewidth=1.3, label="Chance (0.50)")
     axes[0].set_yticks(y_pos)
-    axes[0].set_yticklabels(y_labels, fontsize=10.5, fontweight="bold")
+    axes[0].set_yticklabels(y_labels, fontsize=10.0, fontweight="bold")
     axes[0].set_xlim(0.48, 0.96)
-    axes[0].set_xlabel("Validation AUROC (5-Fold CV, N = 1 180 patients)", fontsize=11, fontweight="bold")
+    axes[0].set_xlabel("Validation AUROC (5-Fold CV, N = 1,180 patients)", fontsize=11, fontweight="bold")
     axes[0].set_title(
-        "A. Comparaison Globale des Modèles (5-Fold CV Stratifiée)",
+        "A. Global Model Comparison (Stratified 5-Fold CV)",
         fontsize=12.5,
         fontweight="bold",
     )
@@ -153,16 +157,16 @@ def plot_all_models_comparison() -> None:
     axes[1].set_xticks([1, 2, 3, 4, 5])
     axes[1].set_xticklabels([f"Fold {k}" for k in range(1, 6)], fontweight="bold")
     axes[1].set_ylim(0.52, 0.88)
-    axes[1].set_ylabel("Validation AUROC par pli", fontsize=11, fontweight="bold")
+    axes[1].set_ylabel("Per-Fold Validation AUROC", fontsize=11, fontweight="bold")
     axes[1].set_title(
-        "B. Stabilité Inter-Plis (Folds 1 à 5)",
+        "B. Inter-Fold Stability (Folds 1 to 5)",
         fontsize=12.5,
         fontweight="bold",
     )
-    axes[1].legend(fontsize=8.5, loc="lower left", frameon=True)
+    axes[1].legend(fontsize=8.2, loc="lower left", frameon=True)
 
     plt.suptitle(
-        "Synthèse Comparative des Entraînements sur la Cohorte PI-CAI (1 180 Patients Complets)",
+        "Comparative Training Summary on PI-CAI Cohort (1,180 Complete Patients, ISUP ≥ 2)",
         fontsize=14,
         fontweight="bold",
         y=1.02,
@@ -171,11 +175,10 @@ def plot_all_models_comparison() -> None:
     out1 = OUTPUT_DIR / "training_all_models_comparison.png"
     plt.savefig(out1, dpi=300, bbox_inches="tight")
     plt.savefig(VIS_DIR / "training_all_models_comparison.png", dpi=300, bbox_inches="tight")
-    # Also update legacy filename for backward compatibility
     plt.savefig(OUTPUT_DIR / "training_baseline_results.png", dpi=300, bbox_inches="tight")
     plt.savefig(VIS_DIR / "training_baseline_results.png", dpi=300, bbox_inches="tight")
     plt.close()
-    print(f"[visualize] Sauvegardé -> {out1}")
+    print(f"[visualize] Saved -> {out1}")
 
 
 def plot_clinical_and_calibration_tradeoff() -> None:
@@ -192,44 +195,40 @@ def plot_clinical_and_calibration_tradeoff() -> None:
     for col in ("auroc", "sensitivity", "specificity", "f1", "brier", "ece"):
         sum_df[col] = sum_df[col].astype(float)
 
-    fig, axes = plt.subplots(1, 2, figsize=(14.5, 5.5))
+    fig, axes = plt.subplots(1, 2, figsize=(16.0, 5.8))
 
     # ── Panel A : Sensitivity vs Specificity (@90% vs Youden) ────────────────
-    labels_bar = []
-    sens_vals = []
-    spec_vals = []
-    f1_vals = []
-
-    for _, row in sum_df.iterrows():
-        exp_short = row["experiment"].replace("clinical_", "Clin-")
-        strat_lbl = "Sens90%" if row["threshold_strategy"] == "sens90" else "Youden"
-        labels_bar.append(f"{exp_short}\n({strat_lbl})")
-        sens_vals.append(row["sensitivity"])
-        spec_vals.append(row["specificity"])
-        f1_vals.append(row["f1"])
+    op1_df = sum_df[sum_df["threshold_strategy"] == "sens90"].sort_values("auroc", ascending=False)
+    labels_bar = [
+        PRETTY_NAMES.get(e, e).split("—")[0].strip() if "—" in PRETTY_NAMES.get(e, e) else e
+        for e in op1_df["experiment"]
+    ]
+    sens_vals = op1_df["sensitivity"].to_numpy()
+    spec_vals = op1_df["specificity"].to_numpy()
+    f1_vals = op1_df["f1"].to_numpy()
 
     x = np.arange(len(labels_bar))
     width = 0.26
-    axes[0].bar(x - width, sens_vals, width, label="Sensibilité (Rappel)", color="#2b5c8f", edgecolor="black")
-    axes[0].bar(x, spec_vals, width, label="Spécificité", color="#66c2a5", edgecolor="black")
+    axes[0].bar(x - width, sens_vals, width, label="Sensitivity (Recall)", color="#2b5c8f", edgecolor="black")
+    axes[0].bar(x, spec_vals, width, label="Specificity", color="#66c2a5", edgecolor="black")
     axes[0].bar(x + width, f1_vals, width, label="F1-Score", color="#fdae61", edgecolor="black")
-    axes[0].axhline(0.90, color="#d73027", linestyle="--", linewidth=1.4, label="Cible clinique Sensibilité = 90%")
+    axes[0].axhline(0.90, color="#d73027", linestyle="--", linewidth=1.4, label="Clinical Target Sensitivity = 90%")
     axes[0].set_xticks(x)
-    axes[0].set_xticklabels(labels_bar, fontsize=9.5, fontweight="bold")
+    axes[0].set_xticklabels(labels_bar, fontsize=8.8, fontweight="bold", rotation=25, ha="right")
     axes[0].set_ylim(0.0, 1.08)
-    axes[0].set_ylabel("Score sur Validation (Moyenne 5-Fold)", fontweight="bold")
-    axes[0].set_title("A. Compromis Sensibilité / Spécificité selon le Seuil Verrouillé", fontweight="bold")
-    axes[0].legend(loc="upper right", fontsize=9, frameon=True)
+    axes[0].set_ylabel("Validation Score (5-Fold Mean, OOF Threshold)", fontweight="bold")
+    axes[0].set_title("A. Sensitivity / Specificity Trade-Off at OP1 (Target 90% Sens)", fontweight="bold")
+    axes[0].legend(loc="upper right", fontsize=8.8, frameon=True)
 
     # ── Panel B : Calibration Metrics (ECE & Brier Score) ────────────────────
-    uniq_exps = sum_df.drop_duplicates(subset=["experiment"], keep="last")
+    uniq_exps = op1_df.drop_duplicates(subset=["experiment"], keep="last")
     x_cal = np.arange(len(uniq_exps))
-    w_cal = 0.32
+    w_cal = 0.34
     b1 = axes[1].bar(
         x_cal - w_cal / 2,
         uniq_exps["ece"],
         w_cal,
-        label="ECE (Expected Calibration Error ↓)",
+        label="Equal-Frequency ECE (↓)",
         color="#d95f02",
         edgecolor="black",
     )
@@ -237,7 +236,7 @@ def plot_clinical_and_calibration_tradeoff() -> None:
         x_cal + w_cal / 2,
         uniq_exps["brier"],
         w_cal,
-        label="Score de Brier (↓)",
+        label="Brier Score (↓)",
         color="#7570b3",
         edgecolor="black",
     )
@@ -249,18 +248,14 @@ def plot_clinical_and_calibration_tradeoff() -> None:
             f"{h:.3f}",
             ha="center",
             va="bottom",
-            fontsize=9.5,
+            fontsize=8.0,
             fontweight="bold",
         )
     axes[1].set_xticks(x_cal)
-    axes[1].set_xticklabels(
-        [PRETTY_NAMES.get(e, e) for e in uniq_exps["experiment"]],
-        fontsize=9.5,
-        fontweight="bold",
-    )
-    axes[1].set_ylim(0.0, 0.28)
-    axes[1].set_ylabel("Erreur de Calibration (plus bas = meilleur)", fontweight="bold")
-    axes[1].set_title("B. Qualité de Calibration Probabiliste (ECE & Brier)", fontweight="bold")
+    axes[1].set_xticklabels(labels_bar, fontsize=8.8, fontweight="bold", rotation=25, ha="right")
+    axes[1].set_ylim(0.0, 0.31)
+    axes[1].set_ylabel("Calibration Error (lower is better)", fontweight="bold")
+    axes[1].set_title("B. Raw Probabilistic Calibration (Equal-Freq ECE & Brier)", fontweight="bold")
     axes[1].legend(loc="upper right", frameon=True)
 
     plt.tight_layout()
@@ -268,7 +263,7 @@ def plot_clinical_and_calibration_tradeoff() -> None:
     plt.savefig(out2, dpi=300, bbox_inches="tight")
     plt.savefig(VIS_DIR / "training_clinical_and_calibration_tradeoff.png", dpi=300, bbox_inches="tight")
     plt.close()
-    print(f"[visualize] Sauvegardé -> {out2}")
+    print(f"[visualize] Saved -> {out2}")
 
 
 def plot_epoch_learning_curves() -> None:
@@ -282,7 +277,7 @@ def plot_epoch_learning_curves() -> None:
     # Group by experiment prefix
     exp_groups: dict[str, list[pd.DataFrame]] = {}
     for f in csv_files:
-        stem = f.stem  # e.g. phase4_segresnet_cross_attention_fold1
+        stem = f.stem
         exp_name = stem.rsplit("_fold", 1)[0]
         df_log = pd.read_csv(f)
         if not df_log.empty:
@@ -292,7 +287,7 @@ def plot_epoch_learning_curves() -> None:
         return
 
     fig, axes = plt.subplots(1, 2, figsize=(15, 5.5))
-    colors = ["#1b9e77", "#d95f02", "#7570b3", "#e7298a", "#2b5c8f"]
+    colors = ["#1b9e77", "#d95f02", "#7570b3", "#e7298a", "#2b5c8f", "#8e44ad"]
 
     for idx, (exp_name, dfs) in enumerate(exp_groups.items()):
         concat_df = pd.concat(dfs, ignore_index=True)
@@ -317,21 +312,21 @@ def plot_epoch_learning_curves() -> None:
         axes[1].fill_between(epochs, auc_mean - auc_std, auc_mean + auc_std, color=c, alpha=0.18)
 
     axes[0].set_xlabel("Epoch", fontweight="bold")
-    axes[0].set_ylabel("Perte d'Entraînement (Weighted Cross-Entropy)", fontweight="bold")
-    axes[0].set_title("A. Dynamique de Convergence (Train Loss ± SD)", fontweight="bold")
-    axes[0].legend(fontsize=9, frameon=True)
+    axes[0].set_ylabel("Training Loss (Weighted Cross-Entropy)", fontweight="bold")
+    axes[0].set_title("A. Convergence Dynamics (Train Loss ± SD)", fontweight="bold")
+    axes[0].legend(fontsize=8.5, frameon=True)
 
     axes[1].set_xlabel("Epoch", fontweight="bold")
-    axes[1].set_ylabel("AUROC de Validation", fontweight="bold")
-    axes[1].set_title("B. Progression de l'AUROC de Validation par Epoch (± SD)", fontweight="bold")
-    axes[1].legend(fontsize=9, frameon=True)
+    axes[1].set_ylabel("Validation AUROC", fontweight="bold")
+    axes[1].set_title("B. Validation AUROC Progression per Epoch (± SD)", fontweight="bold")
+    axes[1].legend(fontsize=8.5, frameon=True)
 
     plt.tight_layout()
     out3 = OUTPUT_DIR / "training_epoch_learning_curves.png"
     plt.savefig(out3, dpi=300, bbox_inches="tight")
     plt.savefig(VIS_DIR / "training_epoch_learning_curves.png", dpi=300, bbox_inches="tight")
     plt.close()
-    print(f"[visualize] Sauvegardé -> {out3}")
+    print(f"[visualize] Saved -> {out3}")
 
 
 if __name__ == "__main__":

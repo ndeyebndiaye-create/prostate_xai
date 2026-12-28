@@ -134,3 +134,115 @@
 1. **Explication mathématique exacte de la recalibration** : la pondération de classe `weight = [1.0, 2.5]` (et `class_weight="balanced"`) introduit un décalage additif systématique des log-odds de $+\ln(2.5) \approx +0.916$. Le *Temperature Scaling* 1 paramètre ($z/T$) ne peut pas corriger cet intercept (`ECE` inchangé à `0.16–0.17`), alors que la **recalibration logistique 2 paramètres ($a \cdot z + b$)** estime précisément $b \approx -0.89$ à $-0.91$ (inverse exact de $+\ln(2.5)$) et réduit l'ECE de **70 % à 85 %** (`M8` : `0.1620 → 0.0281` ; `M0 LogReg` : `0.1706 → 0.0249`).
 2. **Effet de l'agrégation OOF vs moyenne par pli** : la dérive d'échelle inter-plis non recalibrée pénalise les modèles profonds lors du *pooling* OOF (`M8` passe de `0.7748` moyenne/pli à `0.7581` OOF agrégé, `M8 Hi-Res` de `0.7698` à `0.7514`), plaçant `ClinicalOnlyMLP` en tête en OOF agrégé (`0.7652`).
 3. **Verdict confirmatoire sur les checkpoints exploratoires actuels (`H1`)** : sans régularisation anti-collapse de la branche clinique, `M6–M8` surpassent très significativement les modèles image-seule ($p_{\text{Holm}} < 10^{-4}$), mais **ne démontrent pas de supériorité statistiquement significative sur `M0 LogReg` ni `ClinicalOnlyMLP`** ($p > 0.39$). L'Étape 3 teste directement si `clinical_dropout_prob = 0.50` + `modality_dropout_prob = 0.15` permet de réveiller les encodeurs 3D IRM.
+
+---
+
+## Étape 3 — Expérience Anti-Collapse IRM (`C7 Hi-Res ModDrop`), Validation Inter-Centres (`LOCO`) & Figures Anglaises
+
+### 3.1 Données PI-CAI & Protocole exécuté sur GPU (`NVIDIA RTX 2000 Ada 16 Go`)
+- **Téléchargement accéléré** : les 5 archives publiques Zenodo PI-CAI (`fold0–fold4`, ~26 Go) + `picai_labels` ont été récupérées en 13 min 49 s et filtrées sur les **1 180 patients exacts** (`T2W`, `ADC`, `HBV` uniquement, `0` patient incomplet, 11 Go sur disque).
+- **Entraînement `phase5_c7_cross_attention_clinical_hires_moddrop`** (`configs/phase5_c7_hires_moddrop.yaml`) :
+  - Résolution Hi-Res `128 × 128 × 20`, `batch_size = 4`, `AdamW(lr = 1e-4)` + **`CosineAnnealingLR`**.
+  - **Protocole confirmatoire sans fuite** : split interne stratifié **15 % (`inner_val = 142`)**, `train = 802`, `outer_val = 236`, *early stopping* (`patience = 8`) monitorant strictement `inner_val`.
+  - **Régularisation anti-collapse** : `clinical_dropout_prob = 0.50` + `modality_dropout_prob = 0.15`.
+  - **Sauvegarde Google Drive automatique** (`scripts/sync_to_drive.sh`) déclenchée après chaque pli (`checkpoints/`, `logs/`, `results/`, `docs/figures/`, journal `.md`).
+
+### 3.2 Résultats 5-Fold CV (`C7 Hi-Res ModDrop`, sans fuite)
+
+| Pli | Epochs (*Early Stopping*) | `inner_val` AUROC | **`outer val` AUROC** | vs ancien `M8 Hi-Res` *(val-peeking)* | Température `T` (`inner_val`) |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| **Fold 1** | 18 / 30 | 0.7782 | **0.7653** | 0.7677 | 0.807 |
+| **Fold 2** | 17 / 30 | 0.7789 | **0.7898** | 0.8019 | 0.658 |
+| **Fold 3** *(pli le plus dur)* | 17 / 30 | 0.7824 | **0.6848** | 0.6807 (**+0.0041**) | 0.915 |
+| **Fold 4** | — | — | **0.8008** | 0.8287 | — |
+| **Fold 5** | 10 / 30 | 0.7517 | **0.7599** | 0.7703 | 0.841 |
+| **Moyenne ± SD (`ddof=1`)** | — | — | **0.7601 ± 0.0454** | `0.7698 ± 0.0558` | — |
+
+- **Métriques OOF agrégées (`N = 1 180`, `B = 2000`)** :
+  - **OOF AUROC** : `0.7464` `[0.7149, 0.7768]` (`Δ vs M8 Hi-Res = -0.0051`, DeLong $p = 0.606$ — non significatif).
+  - **OOF AUPRC** : **`0.5279`** (**+0.0206** au-dessus de `M8 Hi-Res` `0.5073`).
+  - **Calibration brute** : **meilleure calibration native de tous les modèles profonds** (`ECE eq-freq = 0.1165` vs `0.1521` pour `M8 Hi-Res` et `0.1620` pour `M8` ; `Brier = 0.1874`). Après recalibration logistique 2 paramètres : **`ECE = 0.0253`**.
+  - **Prédiction sélective (AURC)** : **`0.1699`** — **#1 meilleur AURC de tous les modèles profonds** (devant `ClinicalOnlyMLP` `0.1775`, `M7` `0.2059`, `M8` `0.2244`, `M8 Hi-Res` `0.2283`).
+
+### 3.3 Stress Test d'Ablation de Modalités (Fold 1, `results/robustness_and_loco_table5_2.csv`)
+
+| Condition (Fold 1) | Ancien `M8 Hi-Res` (AUROC / $\Delta$) | Nouveau `M8 Hi-Res ModDrop` (AUROC / $\Delta$) | Interprétation |
+| :--- | :---: | :---: | :--- |
+| **Référence propre** | `0.7677` | `0.7648` | Quasi identique sans fuite `val` |
+| **Sans `T2W`** (`missing_t2w`) | `0.7680` (`-0.0003`) | `0.7641` (**`+0.0007`**) | Devient positif |
+| **Sans `ADC`** (`missing_adc`) | `0.7681` (`-0.0004`) | `0.7632` (**`+0.0016`**) | Devient positif (×4 en magnitude) |
+| **Sans `HBV`** (`missing_hbv`) | `0.7667` (`+0.0011`) | `0.7635` (**`+0.0013`**) | Positif |
+| **Sans `CLINICAL` *(IRM seule)*** | **`0.5457`** (`+0.2220`) | **`0.5316`** (`+0.2332`) | **Preuve directe de *modality laziness*** |
+
+### 3.4 Validation Inter-Centres LOCO (`RUMC`, `ZGT`, `PCNN` — Tableau 5.2 complété)
+
+| Centre tenu à l'écart (test) | `n_train` | `n_test` | **`M8 Hi-Res ModDrop` LOCO AUROC** | **`M0 LogReg` LOCO AUROC** | $\Delta$ (`ModDrop − LogReg`) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`RUMC`** *(Radboudumc)* | 538 | 642 | **`0.7664`** *(inner_val `0.6949`, ep 14)* | `0.7956` | `-0.0292` |
+| **`ZGT`** *(Ziekenhuisgroep Twente)* | 899 | 281 | **`0.7117`** *(inner_val `0.7704`, ep 7)* | `0.7879` | `-0.0762` |
+| **`PCNN`** *(Prostaat Centrum Noord-Nederland)* | 923 | 257 | **`0.6335`** *(inner_val `0.8009`, ep 8)* | `0.6297` | **`+0.0038`** |
+| **Moyenne macro (3 centres)** | — | 1 180 | **`0.7039`** | `0.7377` | `-0.0338` |
+
+### 3.5 Synthèse scientifique & Diagnostic mécanistique final (Étape 3)
+1. **Explication complète du collapse IRM (*gradient starvation / modality laziness*)** :
+   - Bien que `clinical_dropout_prob = 0.50` améliore nettement la calibration brute (`ECE = 0.1165`), l'AURC (`0.1699`) et fasse passer toutes les contributions IRM en positif (`+0.0007` à `+0.0016`), la branche IRM seule au sein du modèle joint reste à `AUROC = 0.5316`.
+   - **Cause racine prouvée par les courbes d'early stopping** : le `ClinicalEncoderMLP` (4 variables tabulaires) converge dès les **epochs 2 à 10**, saturant l'AUROC sur `inner_val` et déclenchant l'*early stopping* (`ep 7–18`) bien avant que trois encodeurs 3D SegResNet initialisés *from scratch* sur `N = 802` patients puissent apprendre des représentations volumiques riches.
+   - **Recommandation directe pour le Chapitre 5 / Perspectives** : dissocier l'apprentissage en **2 étapes** (pré-entraînement ou initialisation des encodeurs 3D SegResNet sur la tâche IRM seule ou sur les masques de segmentation PI-CAI, puis fusion multimodale avec taux d'apprentissage différentiels et pertes auxiliaires unimodales).
+2. **Domain shift inter-centres (LOCO)** : `PCNN` subit une chute marquée (`~0.63`) pour **les deux modèles** (`M8 Hi-Res ModDrop = 0.6335`, `M0 LogReg = 0.6297`), révélant un décalage de distribution clinique/cas-mix propre au centre plutôt qu'un simple artefact IRM ; sur `RUMC` (`642` patients jamais vus), `M8 Hi-Res ModDrop` généralise solidement à `0.7664`.
+3. **Figures statiques en anglais académique** : toutes les figures dans `docs/figures/` (`p0_p1_oof_auroc_forest_plot.png`, `p0_fair_op1_thresholds_and_gboost_fix.png`, `p1_recalibration_before_after.png`, `p1_delong_forest_and_dca.png`, `p1_clinical_impact_biopsies_and_aurc.png`, `step3_anticollapse_and_loco.png`, `training_*.png`) ont été régénérées en anglais (300 DPI), poussées sur GitHub et sauvegardées sur Google Drive.
+
+---
+
+## Étape 4 — Priorité P2 : Benchmark XAI Quantitatif 5-Fold (`H3`, `H4`, Tableau A.1), Synchronisation `docs/` & Correctifs LaTeX
+
+### 4.1 Modules implémentés & tests (`80/80 passed`)
+- **`src/xai/gradcam3d.py`** : ajout de `compute_topk_overlap_metrics` (Precision/Recall/Dice), `compute_map_vs_mask_auc`, `compute_deletion_insertion_auc` (Petsiuk et al., 2018), `compute_sanity_check_weight_randomization` (Adebayo et al., 2018), et `compute_heatmap_stability` (Spearman $\rho$ & Cosinus).
+- **`src/xai/shap_clinical.py`** : ajout de `compute_shap_vs_m0_rank_correlation` (Spearman global sur $|\phi_j|$ vs $|\beta_j|$, corrélation signée par patient, erreur d'additivité exacte).
+- **`src/xai/mc_dropout.py`** : ajout de `evaluate_mc_dropout_aurc` (`AURC` / `E-AURC` en comparant variance MC Dropout vs entropie prédictive).
+- **`scripts/run_p2_quantitative_xai.py`** & **`scripts/generate_p2_xai_figures.py`** : évaluation complète sur les **5 plis** (`137–144` masques **`human_expert`** et `127–139` masques **`AI/Bosma22a`** évalués séparément ; `150` patients pour SHAP exact ; `1 180` patients pour MC Dropout `T = 25`), sauvegardée dans :
+  - `results/p2_xai_5fold_quantitative.csv`
+  - `results/p2_shap_vs_m0_correlation.csv`
+  - `results/xai_and_uncertainty_summary.csv`
+  - `docs/figures/p2_xai_localization_and_faithfulness.png` (anglais, 300 DPI)
+  - `docs/figures/p2_shap_m0_and_mc_aurc.png` (anglais, 300 DPI)
+- **`tests/test_p2_xai.py`** : 4 nouveaux tests unitaires couvrant toutes les métriques Tableau A.1 (**80/80 tests passés**).
+
+### 4.2 Synthèse 5-Fold XAI Spatiale, Fidélité, Sanity Check & Stabilité (`results/p2_xai_5fold_quantitative.csv`)
+
+| Modèle (moyenne 5-fold) | Masques (`Hum` / `AI`) | Pointing T2W (`Hum` / `AI`) | Pointing HBV (`Hum` / `AI`) | Top-10% Dice (`Hum`) | Map-vs-Mask AUC (`Hum` / `AI`) | Occlusion $\Delta$ | Del AUC (↓) / Ins AUC (↑) | Sanity $\rho$ (Adebayo) | Stabilité inter-plis $\rho$ |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`M5` (Img seule)** | 137 / 127 | **6.7 %** / **4.0 %** | 11.7 % / 11.8 % | **0.0428** | 0.507 / 0.497 | `+0.0011` | `0.504` / `0.470` | **`0.000`** | **0.241** |
+| **`M8` (`C7 96×96×16`)** | 137 / 127 | 1.4 % / 0.8 % | **13.7 %** / **13.2 %** | 0.0186 | 0.479 / 0.468 | **`+0.0071`** | `0.628` / **`0.655`** | **`0.000`** | 0.152 |
+| **`M8 Hi-Res`** | 144 / 139 | 0.7 % / 0.0 % | 5.7 % / 6.2 % | 0.0049 | 0.514 / 0.487 | `+0.0059` | `0.612` / `0.616` | **`0.000`** | 0.018 |
+| **`M8 Hi-Res ModDrop`** | 144 / 139 | 4.2 % / 1.4 % | 2.0 % / 0.7 % | 0.0265 | **0.549** / **0.528** | `+0.0003` | `0.545` / `0.545` | **`0.000`** | 0.076 |
+
+### 4.3 Fidélité SHAP Clinique (`H3`) & Incertitude MC Dropout (`H4`, 5-Fold `N = 1 180`)
+
+| Modèle | SHAP Additivité max | SHAP vs `M0` Spearman global $\rho$ | SHAP vs `M0` Patient $\rho$ / Pearson $r$ | MC Dropout `T=25` AUROC (`0 % → 10 % → 20 %` abst.) | AURC (MC var) | **AURC (Entropie)** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`M5` (Img seule)** | — | — | — | `0.655 → 0.668 → 0.662` | 0.2538 | 0.2544 |
+| **`M8` (`C7`)** | **`0.000000`** | **`1.000`** ($p < 10^{-4}$) | `0.657` / `0.711` | **`0.772 → 0.778 → 0.786`** (`+0.015`) | **0.2425** | 0.1968 |
+| **`M8 Hi-Res`** | **`0.000000`** | **`1.000`** ($p < 10^{-4}$) | `0.679` / `0.748` | **`0.769 → 0.770 → 0.776`** (`+0.007`) | 0.2473 | 0.1978 |
+| **`M8 Hi-Res ModDrop`** | **`0.000000`** | `0.800` | **`0.745` / `0.798`** | **`0.757 → 0.759 → 0.763`** (`+0.006`) | 0.2507 | **0.1660** |
+
+### 4.4 Observations scientifiques clés (P2)
+1. **Explicabilité clinique (`H3` — validée)** : l'algorithme SHAP exact ($2^4 = 16$ coalitions) satisfait l'additivité au niveau précision machine (`0.000000`) et atteint une **corrélation de rang parfaite ($\rho = 1.000$)** avec `M0 LogReg` pour `M8` et `M8 Hi-Res` (`prostate_volume > log_psa > age > psad`), ainsi qu'une forte corrélation patient-par-patient (`r = 0.798` pour `M8 Hi-Res ModDrop`).
+2. **Localisation spatiale 3D Grad-CAM++ (`H3` — constat critique honnête)** : tous les modèles réussissent le *sanity check* d'Adebayo ($\rho = 0.000$), et `M8 Hi-Res ModDrop` améliore sensiblement `Map-vs-Mask AUC` (`0.549` humain, jusqu'à `0.639` sur Fold 5) et `Pointing Accuracy T2W` (`×6` vs `M8 Hi-Res`). Néanmoins, en classification faiblement supervisée *from scratch* (`N = 1 180`), la précision spatiale voxel-level reste trop faible (`Pointing Acc ≤ 13.7 %`) pour un ciblage biopsique autonome sans supervision lésionnelle auxiliaire.
+3. **Abstention sélective MC Dropout (`H4` — validée sur 5 plis)** : contrairement au bruit d'échantillonnage sur le seul Fold 1, l'évaluation sur les **5 plis complets (`N = 1 180`)** montre un **gain monotone d'AUROC retenu** de 0 % à 20 % d'abstention pour tous les modèles multimodaux (`M8 : +0.015` jusqu'à **`0.786`**), et démontre que **l'entropie prédictive (`AURC = 0.166` sur `M8 Hi-Res ModDrop`) est un meilleur score de risque sélectif que la variance MC (`0.251`)**.
+
+---
+
+### 4.5 Checklist Exacte des Corrections à Reporter dans le Manuscrit LaTeX (`thesis_Ndiaye_ndeye_binta.pdf`)
+
+1. **Table A.1 (p. 45 / PDF p. 55)** : corriger les 2 commandes LaTeX cassées `citeppetsiuk2018rise` → `\citep{petsiuk2018rise}` et `citepadebayo2018sanity` → `\citep{adebayo2018sanity}`, et renseigner les résultats 5-fold issus de `results/p2_xai_5fold_quantitative.csv` et `results/p2_shap_vs_m0_correlation.csv`.
+2. **Tableau 4.2 (p. 36)** : corriger *« Fold 3 is the weakest fold for eight of the ten models »* → ***« nine of the eleven models »*** (ou ajouter les 2 nouvelles lignes `ClinicalOnlyMLP` et `M8 Hi-Res ModDrop`).
+3. **Tableaux 4.3 & 4.4 (p. 38–39)** :
+   - Remplacer les valeurs OP1/OP2 par le protocole équitable `oof_other_folds` + ECE *equal-frequency* (`results/clinical_and_calibration_metrics.csv`, tous les modèles `M0` à `M8 Hi-Res ModDrop` présents, y compris `M1–M4`, `M8 Hi-Res` et les `F1` de `M0`).
+   - Remplacer le paragraphe *« A threshold anomaly »* (p. 39) par l'explication résolue : le seuil GBoost était verrouillé sur `train_probs` (sur-ajustées) dans le script initial ; sous verrouillage hors-échantillon `oof_other_folds`, GBoost atteint **`90.1 %`** de sensibilité.
+4. **Chapitre 3 (p. 24–29)** :
+   - Harmoniser **Fig. 3.7 & Sec. 3.2.2.1** (`encoder_dim = 256` avant projection vers `fusion_dim = 128`) et **Sec. 3.2.2.2** (`Dropout(0.15)` dans `ClinicalEncoderMLP`).
+   - Harmoniser **Éq. 3.3.1** (`CrossEntropyLoss(weight=[1.0, 2.5])` pour la campagne exploratoire ; `BCEWithLogitsLoss` désormais aussi supportée via `--loss_type bce_with_logits`).
+   - Préciser le matériel GPU par campagne (**RTX 4090 / RTX PRO 4000 Blackwell** pour la campagne exploratoire ; **NVIDIA RTX 2000 Ada 16 Go** pour la campagne P0/P1/Step 3/P2).
+5. **Chapitre 5 (Tableaux 5.1, 5.2, 5.3 & Figures)** :
+   - Insérer les résultats **DeLong / Bootstrap / Holm / Recalibration logistique / DCA** (`results/statistical_comparisons_delong_holm.csv`, `results/recalibration_comparison.csv`, `results/dca_clinical_utility.csv`), **LOCO (`RUMC`, `ZGT`, `PCNN`)** (`results/robustness_and_loco_table5_2.csv`) et **XAI 5-fold** (`results/p2_xai_5fold_quantitative.csv`).
+   - Inclure les figures haute résolution en anglais (`docs/figures/p0_*.png`, `p1_*.png`, `step3_*.png`, `p2_*.png`).
