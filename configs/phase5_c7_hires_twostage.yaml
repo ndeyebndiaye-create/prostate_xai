@@ -1,0 +1,50 @@
+# Two-Stage Anti-Collapse — Stage 2: Multimodal Fusion with Pretrained 3D Encoders
+# Loads per-fold Stage 1 MRI-only encoders, applies differential learning rates
+# (low LR on clinical branch to prevent gradient starvation), optional encoder
+# warmup freezing, and an auxiliary MRI-only loss.
+#
+# Usage:
+#   python3 -m src.training.train_cross_attention --config configs/phase5_c7_hires_twostage.yaml
+
+experiment_name: phase5_c7_hires_twostage
+modalities:
+  - t2w
+  - adc
+  - hbv
+n_folds: 5
+batch_size: 4
+n_epochs: 30
+class_weight_pos: 2.5
+learning_rate: 0.0001
+lr_encoders: 0.00005
+lr_clinical: 0.00001
+weight_decay: 0.00001
+init_filters: 16
+encoder_dim: 256
+fusion_dim: 128
+num_heads: 4
+num_layers: 2
+ffn_dim: 256
+dropout: 0.15
+shared_weights: false
+use_clinical: true
+fusion_mode: cross_attention
+use_gating: true
+align_to_t2w: true
+target_shape:
+  - 128
+  - 128
+  - 20
+modality_dropout_prob: 0.15
+clinical_dropout_prob: 0.35
+aux_img_loss_weight: 0.30
+aux_clin_loss_weight: 0.0
+freeze_encoders_epochs: 2
+pretrained_encoder_ckpt: checkpoints/phase4_segresnet_cross_attention_hires/fold{fold}/best.pt
+stratify_by_center: true
+held_out_ratio: 0.20
+inner_val_ratio: 0.15
+early_stopping_patience: 8
+lr_scheduler: cosine
+loss_type: cross_entropy
+seed: 42

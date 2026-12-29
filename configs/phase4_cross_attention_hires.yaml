@@ -1,0 +1,42 @@
+# Two-Stage Anti-Collapse — Stage 1: MRI-Only Hi-Res Pre-Training (128x128x20)
+# Trains the 3 dedicated 3D SegResNet encoders + cross-attention + gating WITHOUT
+# the clinical branch, using the leak-free 15% inner_val split.
+#
+# Usage:
+#   python3 -m src.training.train_cross_attention --config configs/phase4_cross_attention_hires.yaml
+
+experiment_name: phase4_segresnet_cross_attention_hires
+modalities:
+  - t2w
+  - adc
+  - hbv
+n_folds: 5
+batch_size: 4
+n_epochs: 35
+class_weight_pos: 2.5
+learning_rate: 0.0001
+weight_decay: 0.00001
+init_filters: 16
+encoder_dim: 256
+fusion_dim: 128
+num_heads: 4
+num_layers: 2
+ffn_dim: 256
+dropout: 0.15
+shared_weights: false
+use_clinical: false
+fusion_mode: cross_attention
+use_gating: true
+align_to_t2w: true
+target_shape:
+  - 128
+  - 128
+  - 20
+modality_dropout_prob: 0.10
+stratify_by_center: true
+held_out_ratio: 0.20
+inner_val_ratio: 0.15
+early_stopping_patience: 10
+lr_scheduler: cosine
+loss_type: cross_entropy
+seed: 42
