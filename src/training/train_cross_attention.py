@@ -119,6 +119,79 @@ def _compute_loss(
     return criterion(outputs, labels)
 
 
+def load_pretrained_image_encoders(
+    model: nn.Module,
+    ckpt_path: str | Path,
+    device: torch.device,
+) -> int:
+    """
+    Load pretrained 3D image encoder weights (and image projections) from a
+    Stage 1 MRI-only checkpoint into a Stage 2 multimodal model.
+    Returns the number of tensors successfully loaded.
+    """
+    ckpt = torch.load(str(ckpt_path), map_location=device, weights_only=False)
+    src_state = ckpt.get("model_state_dict", ckpt) if isinstance(ckpt, dict) else ckpt
+    dst_state = model.state_dict()
+
+    prefixes = ("encoders.", "shared_encoder.", "img_projections.")
+    loaded = 0
+    for name, tensor in src_state.items():
+        if name.startswith(prefixes) and name in dst_state:
+            if dst_state[name].shape == tensor.shape:
+                dst_state[name] = tensor.to(device=dst_state[name].device, dtype=dst_state[name].dtype)
+                loaded += 1
+    model.load_state_dict(dst_state, strict=True)
+    return loaded
+
+
+def set_image_encoders_trainable(model: nn.Module, trainable: bool) -> int:
+    """Enable or disable gradient updates on image encoder parameters."""
+    prefixes = ("encoders.", "shared_encoder.")
+    n_params = 0
+    for name, param in model.named_parameters():
+        if name.startswith(prefixes):
+            param.requires_grad = trainable
+            n_params += 1
+    return n_params
+
+
+def build_differential_optimizer(
+    model: nn.Module,
+    learning_rate: float,
+    weight_decay: float,
+    lr_encoders: float | None = None,
+    lr_clinical: float | None = None,
+) -> torch.optim.AdamW:
+    """
+    Build an AdamW optimizer with optional differential learning rates across
+    three non-overlapping parameter groups:
+      - encoders (`encoders.`, `shared_encoder.`, `img_projections.`)
+      - clinical (`clinical_encoder.`, `clinical_proj.`)
+      - fusion & classification head (remaining parameters)
+    """
+    enc_lr = learning_rate if lr_encoders is None else lr_encoders
+    clin_lr = learning_rate if lr_clinical is None else lr_clinical
+
+    enc_params, clin_params, fusion_params = [], [], []
+    for name, param in model.named_parameters():
+        if name.startswith(("encoders.", "shared_encoder.", "img_projections.")):
+            enc_params.append(param)
+        elif name.startswith(("clinical_encoder.", "clinical_proj.")):
+            clin_params.append(param)
+        else:
+            fusion_params.append(param)
+
+    param_groups = []
+    if enc_params:
+        param_groups.append({"params": enc_params, "lr": enc_lr, "name": "encoders"})
+    if clin_params:
+        param_groups.append({"params": clin_params, "lr": clin_lr, "name": "clinical"})
+    if fusion_params:
+        param_groups.append({"params": fusion_params, "lr": learning_rate, "name": "fusion"})
+
+    return torch.optim.AdamW(param_groups, lr=learning_rate, weight_decay=weight_decay)
+
+
 def train_one_fold(
     model: nn.Module,
     train_loader: DataLoader,
@@ -136,6 +209,11 @@ def train_one_fold(
     lr_scheduler_type: str = "none",
     early_stopping_patience: int = 0,
     loss_type: str = "cross_entropy",
+    lr_encoders: float | None = None,
+    lr_clinical: float | None = None,
+    aux_img_loss_weight: float = 0.0,
+    aux_clin_loss_weight: float = 0.0,
+    freeze_encoders_epochs: int = 0,
 ) -> tuple[float, list[float], list[int]]:
     """
     Train one fold for up to `n_epochs`, track best model, and persist atomic
@@ -157,8 +235,12 @@ def train_one_fold(
             weight=torch.tensor([1.0, class_weight_pos], device=device)
         )
 
-    optimizer = torch.optim.AdamW(
-        model.parameters(), lr=learning_rate, weight_decay=weight_decay
+    optimizer = build_differential_optimizer(
+        model,
+        learning_rate=learning_rate,
+        weight_decay=weight_decay,
+        lr_encoders=lr_encoders,
+        lr_clinical=lr_clinical,
     )
     scheduler = (
         torch.optim.lr_scheduler.CosineAnnealingLR(
@@ -197,6 +279,16 @@ def train_one_fold(
     using_inner_val = inner_val_loader is not None
 
     for epoch in range(start_epoch, n_epochs):
+        if freeze_encoders_epochs > 0:
+            should_train_enc = epoch >= freeze_encoders_epochs
+            set_image_encoders_trainable(model, should_train_enc)
+            if epoch == start_epoch and not should_train_enc:
+                print(
+                    f"  [Stage 2 Warmup] Encodeurs IRM gelés pour les {freeze_encoders_epochs} premières epochs."
+                )
+            elif epoch == freeze_encoders_epochs:
+                print(f"  [Stage 2 Unfreeze] Dégel des encodeurs IRM à l'epoch {epoch + 1}.")
+
         epoch_start = time.time()
         model.train()
         total_loss = 0.0
@@ -240,6 +332,27 @@ def train_one_fold(
             with torch.amp.autocast("cuda", enabled=use_amp):
                 outputs = model(images, clin=clin, availability_mask=avail_mask)
                 loss = _compute_loss(outputs, labels, criterion, loss_type)
+                # Auxiliary unimodal losses to prevent modality laziness (Step 1 two-stage)
+                if clin is not None and aux_img_loss_weight > 0.0:
+                    b_sz, n_mod = images.shape[0], images.shape[1]
+                    img_only_mask = torch.zeros(
+                        (b_sz, n_mod + 1), device=device, dtype=torch.float32
+                    )
+                    img_only_mask[:, :n_mod] = 1.0
+                    out_img = model(images, clin=clin, availability_mask=img_only_mask)
+                    loss = loss + aux_img_loss_weight * _compute_loss(
+                        out_img, labels, criterion, loss_type
+                    )
+                if clin is not None and aux_clin_loss_weight > 0.0:
+                    b_sz, n_mod = images.shape[0], images.shape[1]
+                    clin_only_mask = torch.zeros(
+                        (b_sz, n_mod + 1), device=device, dtype=torch.float32
+                    )
+                    clin_only_mask[:, n_mod] = 1.0
+                    out_clin = model(images, clin=clin, availability_mask=clin_only_mask)
+                    loss = loss + aux_clin_loss_weight * _compute_loss(
+                        out_clin, labels, criterion, loss_type
+                    )
             total_loss += loss.item()
             batch_count += 1
             scaler.scale(loss).backward()
@@ -390,6 +503,12 @@ def run_cross_attention_cv(
     early_stopping_patience: int = 0,
     lr_scheduler: str = "none",
     loss_type: str = "cross_entropy",
+    lr_encoders: float | None = None,
+    lr_clinical: float | None = None,
+    aux_img_loss_weight: float = 0.0,
+    aux_clin_loss_weight: float = 0.0,
+    freeze_encoders_epochs: int = 0,
+    pretrained_encoder_ckpt: str | None = None,
     sync_to_drive: bool = False,
     seed: int = 42,
     config_file: str = "argparse",
@@ -570,6 +689,18 @@ def run_cross_attention_cv(
             n_classes=2,
         ).to(device)
 
+        if pretrained_encoder_ckpt:
+            resolved_ckpt = pretrained_encoder_ckpt.format(fold=fold_num, seed=seed)
+            ckpt_file = Path(resolved_ckpt)
+            if not ckpt_file.exists():
+                raise FileNotFoundError(
+                    f"Pretrained Stage 1 encoder checkpoint not found: {ckpt_file}"
+                )
+            n_loaded = load_pretrained_image_encoders(model, ckpt_file, device)
+            print(
+                f"  [Two-Stage Init] {n_loaded} tenseurs encodeurs chargés depuis {ckpt_file}"
+            )
+
         best_auroc, best_probs, best_labels = train_one_fold(
             model,
             train_loader,
@@ -587,6 +718,11 @@ def run_cross_attention_cv(
             lr_scheduler_type=lr_scheduler,
             early_stopping_patience=early_stopping_patience,
             loss_type=loss_type,
+            lr_encoders=lr_encoders,
+            lr_clinical=lr_clinical,
+            aux_img_loss_weight=aux_img_loss_weight,
+            aux_clin_loss_weight=aux_clin_loss_weight,
+            freeze_encoders_epochs=freeze_encoders_epochs,
         )
         fold_aurocs.append(best_auroc)
 
@@ -687,6 +823,17 @@ if __name__ == "__main__":
         choices=["cross_entropy", "bce_with_logits"],
         default="cross_entropy",
     )
+    parser.add_argument("--lr_encoders", type=float, default=None)
+    parser.add_argument("--lr_clinical", type=float, default=None)
+    parser.add_argument("--aux_img_loss_weight", type=float, default=0.0)
+    parser.add_argument("--aux_clin_loss_weight", type=float, default=0.0)
+    parser.add_argument("--freeze_encoders_epochs", type=int, default=0)
+    parser.add_argument(
+        "--pretrained_encoder_ckpt",
+        type=str,
+        default=None,
+        help="Optional Stage 1 checkpoint template (supports {fold} and {seed}).",
+    )
     parser.add_argument(
         "--sync_to_drive",
         action="store_true",
@@ -743,6 +890,12 @@ if __name__ == "__main__":
             early_stopping_patience=args.early_stopping_patience,
             lr_scheduler=args.lr_scheduler,
             loss_type=args.loss_type,
+            lr_encoders=args.lr_encoders,
+            lr_clinical=args.lr_clinical,
+            aux_img_loss_weight=args.aux_img_loss_weight,
+            aux_clin_loss_weight=args.aux_clin_loss_weight,
+            freeze_encoders_epochs=args.freeze_encoders_epochs,
+            pretrained_encoder_ckpt=args.pretrained_encoder_ckpt,
             sync_to_drive=bool(args.sync_to_drive),
             seed=s,
             config_file=str(args.config) if args.config else "argparse",
