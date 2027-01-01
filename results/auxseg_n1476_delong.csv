@@ -1,0 +1,6 @@
+comparison,auroc_a,auroc_b,delta_auroc,delong_ci95_low,delong_ci95_high,delong_p_raw,boot_ci95_low,boot_ci95_high,delong_p_holm
+AuxSeg_MaxSeg_vs_Stage1_NoSeg,0.675664,0.548008,0.127655,0.08352,0.171791,0.0,0.082491,0.171538,0.0
+AuxSeg_P995_vs_Stage1_NoSeg,0.704982,0.548008,0.156974,0.111461,0.202488,0.0,0.111676,0.200325,0.0
+AuxSeg_Cls_vs_Stage1_NoSeg,0.626183,0.548008,0.078175,0.03084,0.12551,0.001208,0.029601,0.123883,0.002416
+Fusion_AuxSeg_Clin_vs_M0_LogReg,0.776527,0.752406,0.02412,0.009103,0.039138,0.001644,0.009537,0.038653,0.002416
+Fusion_AuxSeg_Clin_vs_AuxSeg_MaxSeg,0.776527,0.675664,0.100863,0.075029,0.126698,0.0,0.076476,0.127578,0.0

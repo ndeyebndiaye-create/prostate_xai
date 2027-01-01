@@ -346,6 +346,22 @@ remained below matched M0 LogReg ($0.752$ OOF, DeLong $p_{\text{Holm}} < 0.001$)
 voxel-level lesion-segmentation supervision or large-scale 3D self-supervised pre-training is
 required to unlock imaging gains over routine clinical biomarkers.
 
+\paragraph{Unlocking H1 and H3 via auxiliary 3D lesion-segmentation supervision ($n = 1{,}476$).}
+Adding a lightweight multi-scale 3D FPN segmentation head (\texttt{AuxLesionSegHead3D}, fused
+across the T2W, ADC, and HBV encoder pyramids with $\mathcal{L}_{\text{cls}} + \mathcal{L}_{\text{seg}}$
+on aligned PI-CAI lesion masks) directly validated this diagnosis across all five folds
+($n = 1{,}476$, leak-free 15\% \texttt{inner\_val}): focal 3D lesion scoring ($p_{99.5}$)
+raised MRI-only pooled OOF AUROC by $+0.157$ over scratch Stage~1 ($0.548 \to 0.705$, paired
+DeLong $p_{\text{Holm}} < 0.0001$) while achieving a five-fold 3D lesion Dice of
+$0.401 \pm 0.284$ ($n = 379$ positive masks, versus $\le 0.043$ for weakly supervised
+Grad-CAM++). Out-of-fold late fusion of these auxiliary-supervised 3D MRI scores with the four
+routine clinical biomarkers reached a pooled OOF AUROC of \textbf{0.777} ($0.778 \pm 0.026$
+five-fold, 95\% CI $[0.750, 0.802]$), significantly outperforming matched M0 LogReg ($0.752$,
+$\Delta = +0.024$, 95\% DeLong CI $[+0.009, +0.039]$, $p_{\text{Holm}} = 0.0024$, supporting
+\textbf{H1}), raising OP1 specificity at 90\% sensitivity from $34.2\%$ to $42.0\%$ ($+7.8$
+percentage points), and achieving the lowest selective risk ($\mathrm{AURC} = 0.130$,
+$\mathrm{ECE}_{\text{log}} = 0.024$).
+
 In leave-one-centre-out (LOCO) validation across the three PI-CAI centres (\texttt{RUMC},
 \texttt{ZGT}, \texttt{PCNN}), \texttt{M8 Hi-Res ModDrop} achieved a macro-mean AUROC of $0.704$
 versus $0.738$ for M0 LogReg, slightly outperforming M0 LogReg on the hardest centre

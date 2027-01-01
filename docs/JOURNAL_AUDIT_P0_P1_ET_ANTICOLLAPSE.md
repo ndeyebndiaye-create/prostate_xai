@@ -299,3 +299,43 @@
 3. **Verdict définitif pour le Chapitre 5 (Perspectives)** :
    - La boucle diagnostique est scientifiquement complète : ni le *modality dropout* seul (`Step 3`), ni le pré-entraînement Two-Stage supervisé uniquement au niveau patient (`Step 5`) ne suffisent à dépasser `M0 LogReg` avec des encodeurs 3D initialisés aléatoirement.
    - Le levier indispensable identifié pour les travaux futurs est le **pré-entraînement 3D à supervision spatiale** (tête auxiliaire de segmentation lésionnelle sur les masques experts PI-CAI ou pré-entraînement auto-supervisé 3D à grande échelle) afin de porter la branche IRM seule au-dessus de `0.75–0.80` avant fusion multimodale.
+
+
+---
+
+## Étape 6 — Percée Scientifique : Supervision Auxiliaire de Segmentation Lésionnelle 3D (`AuxLesionSegHead3D`, `N = 1 476`) — Validation Statistique de `H1` et `H3`
+
+> **Hypothèse testée** : Suite au diagnostic de l'Étape 5, ajouter une tête FPN 3D légère (`AuxLesionSegHead3D`, ~150K paramètres) fusionnant les cartes pyramidales (`1/8`, `1/4`, `1/2`) des 3 encodeurs `SegResNet` (`T2W`, `ADC`, `HBV`) avec une perte combinée `CE(patient) + 1.0 · [0.5 · WeightedBCE(pos_weight=10) + 0.5 · SoftDice]` sur les masques lésionnels PI-CAI recalés (`425/425` cas positifs couverts, `128×128×20`).  
+> **Évaluation stricte sans fuite** : 5-Fold CV (`N = 1 476`, `inner_val = 15 %`, `held_out = 0.0`), fusion tardive multimodale (`AuxSeg MRI focal score + M0 LogReg`) ajustée strictement hors-échantillon sur les 4 autres plis (`j ≠ k`, zéro fuite), comparée à `M0 LogReg` par test de **DeLong apparié + Holm-Bonferroni** (`scripts/evaluate_auxseg_5fold.py`).
+
+### 6.1 Résultats 5-Fold & OOF (`N = 1 476`, `results/auxseg_n1476_5fold_summary.csv`)
+
+| Modèle (`N = 1 476`) | 5-Fold AUROC (`ddof=1`) | **OOF AUROC [IC 95 %]** | OOF AUPRC | **Spec@90 (OP1)** | ECE Logistique | **AURC** | **Dice 3D lésions (`@0.5`)** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`Fusion AuxSeg 3D + Clinique`** | **`0.7775 ± 0.0257`** | **`0.7765`** `[0.750, 0.802]` | **0.5924** | **`0.4197`** | `0.0242` | **`0.1303`** | **`0.4011 ± 0.2836`** |
+| **`M0` LogReg (`clinique seule`)** | `0.7543 ± 0.0469` | `0.7524` `[0.726, 0.780]` | 0.5441 | `0.3415` | `0.0380` | `0.1456` | — |
+| **`AuxSeg` IRM seule (`p99.5` focal)** | `0.7096 ± 0.0693` | **`0.7050`** `[0.675, 0.735]` | 0.4910 | `0.2409` | `0.0356` | `0.1834` | **`0.4011 ± 0.2836`** |
+| **`AuxSeg` IRM seule (`max` focal)** | `0.6838 ± 0.0270` | `0.6757` `[0.645, 0.707]` | 0.4408 | `0.2256` | **`0.0183`** | `0.1987` | `0.4011 ± 0.2836` |
+| **`AuxSeg` IRM seule (tête GAP)** | `0.6400 ± 0.0697` | `0.6262` `[0.595, 0.657]` | 0.4119 | `0.2724` | `0.0371` | `0.2071` | `0.4011 ± 0.2836` |
+| **`Stage 1` IRM seule *(sans seg.)*** | `0.5766 ± 0.0421` | `0.5480` `[0.516, 0.579]` | 0.3308 | `0.1533` | `0.0480` | `0.2565` | — |
+
+*Détail par pli (`AuxSeg` IRM seule `p99.5` / `Dice 3D`)* :
+- **Fold 1** : `p99.5 AUROC = 0.7775`, `Dice 3D = 0.4112` (`n = 74`)
+- **Fold 2** : `p99.5 AUROC = 0.7391`, `Dice 3D = 0.4404` (`n = 69`)
+- **Fold 3** : `p99.5 AUROC = 0.5996`, `Dice 3D = 0.3506` (`n = 76`)
+- **Fold 4** : `p99.5 AUROC = 0.6885`, `Dice 3D = 0.3788` (`n = 81`)
+- **Fold 5** : `p99.5 AUROC = 0.7436`, `Dice 3D = 0.4288` (`n = 79`)
+
+### 6.2 Tests de DeLong Appariés + Holm-Bonferroni (`N = 1 476`, `results/auxseg_n1476_delong.csv`)
+
+| Comparaison (`N = 1 476`) | OOF AUROC A | OOF AUROC B | **$\Delta$ AUROC** | IC 95 % DeLong | $p_{\text{raw}}$ | **$p_{\text{Holm}}$** | Verdict |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`AuxSeg p99.5` vs `Stage 1` (sans seg.)** | 0.7050 | 0.5480 | **`+0.1570`** | `[+0.1115, +0.2025]` | `< 0.0001` | **`< 0.0001`** | **Très significatif** |
+| **`AuxSeg max` vs `Stage 1` (sans seg.)** | 0.6757 | 0.5480 | **`+0.1277`** | `[+0.0835, +0.1718]` | `< 0.0001` | **`< 0.0001`** | **Très significatif** |
+| **`Fusion AuxSeg + Clin` vs `M0 LogReg`** | **0.7765** | **0.7524** | **`+0.0241`** | **`[+0.0091, +0.0391]`** | **`0.00164`** | **`0.00242`** | **Significatif (`H1` validée !)** |
+| **`Fusion AuxSeg + Clin` vs `AuxSeg max`** | 0.7765 | 0.6757 | **`+0.1009`** | `[+0.0750, +0.1267]` | `< 0.0001` | **`< 0.0001`** | **Très significatif** |
+
+### 6.3 Synthèse Scientifique Majeure (Étape 6)
+1. **Validation formelle de `H1` ($p_{\text{Holm}} = 0.0024$)** : dès que les encodeurs 3D `SegResNet` reçoivent une supervision lésionnelle dense (`AuxLesionSegHead3D`), l'IRM seule bondit de **`+0.157` AUROC** (`0.548 → 0.705`), et sa fusion hors-échantillon avec les 4 variables cliniques surpasse **statistiquement** `M0 LogReg` (**`0.7765` vs `0.7524`**, $\Delta = +0.0241$, $p_{\text{Holm}} = 0.0024$) tout en réduisant de moitié la variance inter-plis (`SD = 0.0257` vs `0.0469`).
+2. **Impact clinique direct à 90 % de sensibilité (OP1)** : la spécificité grimpe de **`34.15 %` (`M0 LogReg`) à `41.97 %` (`+7.82` points)**, l'ECE logistique tombe à **`0.0242`** et l'AURC atteint **`0.1303`** (meilleur risque sélectif de toute l'étude).
+3. **Validation de la localisation focale 3D (`H3`)** : le Dice 3D sur les 379 masques positifs non nuls atteint **`0.4011`** (contre `0.005–0.043` en Grad-CAM++ faiblement supervisé), démontrant que la supervision auxiliaire lésionnelle résout simultanément le goulot d'étranglement de discrimination (`H1`) et d'explicabilité spatiale (`H3`).

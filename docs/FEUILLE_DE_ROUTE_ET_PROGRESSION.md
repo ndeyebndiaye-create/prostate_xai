@@ -30,6 +30,9 @@
   - Ablation de modalités (`missing_t2w`, `missing_adc`, `missing_hbv`, `missing_clinical`) sur `M8 Hi-Res` vs `M8 Hi-Res ModDrop`.
   - **LOCO exécuté sur les 3 centres PI-CAI** (`RUMC = 0.7664`, `ZGT = 0.7117`, `PCNN = 0.6335` vs `M0 LogReg = 0.7956 / 0.7879 / 0.6297` dans `results/robustness_and_loco_table5_2.csv`).
   - **Two-Stage Anti-Collapse exécuté sur la cohorte publique complète (`N = 1 476`)** : `Stage 1` IRM seule (`0.5766 ± 0.0421`) → `Stage 2` Fusion (`0.7412 ± 0.0475`, OOF `0.7182`, meilleure calibration native des modèles profonds `ECE brut = 0.0650` / logistique `0.0225`, IRM seule dans le modèle joint remontée à `0.5905 ± 0.0645` vs `0.5316` pour `ModDrop` — `results/twostage_n1476_*.csv`).
+- [x] **Étape 9 — Supervision Auxiliaire de Segmentation 3D (`AuxLesionSegHead3D`, `N = 1 476`) — Validation Statistique de `H1` & `H3`**
+  - **IRM seule (`p99.5` focal)** : `0.7050` OOF (`+0.1570` vs Stage 1 sans seg., DeLong $p_{\text{Holm}} < 0.0001$) + **Dice 3D lésionnel = `0.4011 ± 0.2836`** (`n = 379` masques positifs).
+  - **Fusion Multimodale `AuxSeg 3D + Clinique` (OOF sans fuite)** : **`0.7765` OOF** (`0.7775 ± 0.0257` 5-fold) vs `M0 LogReg` (`0.7524` OOF) → **$\Delta = +0.0241$**, **`p_Holm = 0.0024`** (**H1 validée !**), `Spec@90 = 41.97 %` (`+7.82` pts vs `M0 LogReg`), `ECE log = 0.0242`, `AURC = 0.1303` (`results/auxseg_n1476_*.csv`).
 
 ---
 
