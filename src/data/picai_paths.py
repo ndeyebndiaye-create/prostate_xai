@@ -48,6 +48,28 @@ def picai_image_path(data_root: Path, patient_id: str, modality: Modality) -> Pa
     return matches[0]
 
 
+def picai_lesion_mask_path(data_root: Path, patient_id: str) -> Path | None:
+    """
+    Resolve the csPCa lesion delineation mask (.nii.gz) for `patient_id`,
+    preferring human_expert/resampled -> human_expert/original -> AI/Bosma22a.
+    Returns None if no mask file exists.
+    """
+    base = Path(data_root) / "picai" / "picai_labels" / "csPCa_lesion_delineations"
+    search_dirs = [
+        base / "human_expert" / "resampled",
+        base / "human_expert" / "original",
+        base / "AI" / "Bosma22a",
+    ]
+    pid = str(patient_id)
+    for d in search_dirs:
+        if not d.exists():
+            continue
+        matches = sorted(d.glob(f"{pid}_*.nii.gz"))
+        if matches:
+            return matches[0]
+    return None
+
+
 def find_complete_patients(
     data_root: Path,
     rclone_remote: str = "gdrive_thesis:thesis_data",

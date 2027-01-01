@@ -1,0 +1,46 @@
+# Stage 1 with Auxiliary 3D Lesion Segmentation Supervision (Option A)
+# Trains the 3 dedicated 3D SegResNet encoders + cross-attention + gating
+# with joint patient-level classification + voxel-level lesion segmentation
+# (Dice + weighted BCE on aligned PI-CAI csPCa lesion masks).
+#
+# Pilot (Fold 1 Go/No-Go):
+#   python3 -m src.training.train_cross_attention --config configs/phase4_cross_attention_hires_auxseg.yaml --folds 1
+# Full 5-Fold:
+#   python3 -m src.training.train_cross_attention --config configs/phase4_cross_attention_hires_auxseg.yaml
+
+experiment_name: phase4_segresnet_hires_auxseg
+modalities:
+  - t2w
+  - adc
+  - hbv
+n_folds: 5
+batch_size: 4
+n_epochs: 35
+class_weight_pos: 2.5
+learning_rate: 0.0001
+weight_decay: 0.00001
+init_filters: 16
+encoder_dim: 256
+fusion_dim: 128
+num_heads: 4
+num_layers: 2
+ffn_dim: 256
+dropout: 0.15
+shared_weights: false
+use_clinical: false
+fusion_mode: cross_attention
+use_gating: true
+align_to_t2w: true
+target_shape:
+  - 128
+  - 128
+  - 20
+modality_dropout_prob: 0.10
+aux_seg_loss_weight: 1.0
+stratify_by_center: false
+held_out_ratio: 0.0
+inner_val_ratio: 0.15
+early_stopping_patience: 10
+lr_scheduler: cosine
+loss_type: cross_entropy
+seed: 42

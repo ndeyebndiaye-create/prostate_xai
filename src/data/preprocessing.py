@@ -210,6 +210,58 @@ def load_and_normalize_volume(
     return _cached_load_and_normalize_local(str(path), tuple(target_shape), ref_str, anterior_shift_px).copy()
 
 
+@functools.lru_cache(maxsize=4096)
+def _cached_load_lesion_mask_local(
+    mask_path_str: str,
+    target_shape: tuple[int, int, int],
+    ref_path_str: str | None = None,
+    anterior_shift_px: int = 0,
+) -> np.ndarray:
+    """
+    Load a binary csPCa lesion mask (.nii.gz), resample onto the T2W physical grid
+    using nearest-neighbor interpolation, binarize (> 0), and crop/pad to `target_shape`.
+    """
+    align_tag = "alignedT2W" if ref_path_str else "raw"
+    shift_tag = f"_shift{anterior_shift_px}" if anterior_shift_px != 0 else ""
+    shape_tag = f"{target_shape[0]}x{target_shape[1]}x{target_shape[2]}"
+    cache_npy = Path(f"{mask_path_str}.{align_tag}_{shape_tag}{shift_tag}.mask.npy")
+
+    if cache_npy.exists():
+        try:
+            return np.load(cache_npy)
+        except Exception:
+            pass
+
+    img = sitk.ReadImage(mask_path_str)
+    if ref_path_str is not None and os.path.exists(ref_path_str):
+        ref_img = sitk.ReadImage(ref_path_str)
+        img = resample_to_reference(img, ref_img, interpolator=sitk.sitkNearestNeighbor)
+    arr = (sitk.GetArrayFromImage(img) > 0).astype(np.float32)
+    arr = center_crop_or_pad(arr, target_shape, anterior_shift_px=anterior_shift_px).astype(np.float32)
+
+    try:
+        np.save(cache_npy, arr)
+    except Exception:
+        pass
+    return arr
+
+
+def load_and_align_lesion_mask(
+    mask_path: Path | str | None,
+    target_shape: tuple[int, int, int],
+    reference_path: Path | str | None = None,
+    anterior_shift_px: int = 0,
+) -> np.ndarray:
+    """Return binary lesion mask of shape `(D, H, W)` aligned to T2W, or zeros if missing."""
+    h, w, d = target_shape
+    if mask_path is None or not Path(mask_path).exists():
+        return np.zeros((d, h, w), dtype=np.float32)
+    ref_str = str(reference_path) if reference_path is not None else None
+    return _cached_load_lesion_mask_local(
+        str(mask_path), tuple(target_shape), ref_str, anterior_shift_px
+    ).copy()
+
+
 def center_crop_or_pad(
     arr: np.ndarray,
     target_shape: tuple[int, int, int],

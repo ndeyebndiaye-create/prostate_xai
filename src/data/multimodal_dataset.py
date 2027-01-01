@@ -14,8 +14,8 @@ import pandas as pd
 import torch
 from torch.utils.data import Dataset
 
-from src.data.picai_paths import Modality, picai_image_path
-from src.data.preprocessing import load_and_normalize_volume
+from src.data.picai_paths import Modality, picai_image_path, picai_lesion_mask_path
+from src.data.preprocessing import load_and_align_lesion_mask, load_and_normalize_volume
 
 _ALL_MODALITIES: list[Modality] = ["t2w", "adc", "hbv"]
 CLINICAL_FEATURE_NAMES = ["patient_age", "log_psa", "psad", "prostate_volume"]
@@ -103,6 +103,7 @@ class PicaiMultimodalDataset(Dataset):
         align_to_t2w: bool = True,
         clinical_features: dict[str, np.ndarray] | None = None,
         anterior_shift_px: int = 0,
+        return_lesion_mask: bool = False,
     ):
         if modalities is None:
             modalities = list(_ALL_MODALITIES)
@@ -120,6 +121,7 @@ class PicaiMultimodalDataset(Dataset):
         self.align_to_t2w = align_to_t2w
         self.clinical_features = clinical_features
         self.anterior_shift_px = anterior_shift_px
+        self.return_lesion_mask = return_lesion_mask
         self.labels = marksheet.set_index("patient_id")["label"].to_dict()
 
     def __len__(self) -> int:
@@ -175,9 +177,24 @@ class PicaiMultimodalDataset(Dataset):
         tensor = torch.from_numpy(volume)  # (C, D, H, W)
         label = torch.tensor(self.labels[patient_id], dtype=torch.long)
 
+        mask_tensor = None
+        if self.return_lesion_mask:
+            mask_path = picai_lesion_mask_path(self.data_root, patient_id)
+            mask_arr = load_and_align_lesion_mask(
+                mask_path,
+                self.target_shape,
+                reference_path=ref_t2w_path,
+                anterior_shift_px=self.anterior_shift_px,
+            )
+            mask_tensor = torch.from_numpy(mask_arr).unsqueeze(0)  # (1, D, H, W)
+
         if self.clinical_features is not None:
             clin_arr = self.clinical_features[patient_id]
             clin_tensor = torch.from_numpy(np.asarray(clin_arr, dtype=np.float32))
+            if mask_tensor is not None:
+                return tensor, clin_tensor, label, mask_tensor
             return tensor, clin_tensor, label
 
+        if mask_tensor is not None:
+            return tensor, label, mask_tensor
         return tensor, label

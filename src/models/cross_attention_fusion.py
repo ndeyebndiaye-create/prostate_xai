@@ -20,6 +20,7 @@ from typing import Literal
 
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 from src.models.segresnet_encoder import ClinicalEncoderMLP, SegResNetEncoder3D
 
@@ -156,6 +157,74 @@ class ModalityGating(nn.Module):
         return gated_summary, gate_weights
 
 
+class AuxLesionSegHead3D(nn.Module):
+    """
+    Lightweight multi-scale 3D FPN auxiliary lesion segmentation head.
+    Fuses intermediate feature maps across all MRI modality encoders so dense
+    voxel-level supervision backpropagates directly into T2W, ADC, and HBV
+    SegResNet encoders during training.
+    """
+
+    def __init__(
+        self,
+        n_modalities: int,
+        init_filters: int = 16,
+        n_stages: int = 4,
+        mid_channels: int = 48,
+    ):
+        super().__init__()
+        c_deep = n_modalities * init_filters * (2 ** (n_stages - 1))
+        c_mid = n_modalities * init_filters * (2 ** (n_stages - 2))
+        c_high = n_modalities * init_filters * (2 ** (n_stages - 3))
+
+        self.lat_deep = nn.Sequential(
+            nn.Conv3d(c_deep, mid_channels, kernel_size=1, bias=False),
+            nn.GroupNorm(8, mid_channels),
+            nn.GELU(),
+        )
+        self.lat_mid = nn.Sequential(
+            nn.Conv3d(c_mid, mid_channels, kernel_size=1, bias=False),
+            nn.GroupNorm(8, mid_channels),
+            nn.GELU(),
+        )
+        self.lat_high = nn.Sequential(
+            nn.Conv3d(c_high, mid_channels // 2, kernel_size=1, bias=False),
+            nn.GroupNorm(8, mid_channels // 2),
+            nn.GELU(),
+        )
+        self.refine_mid = nn.Sequential(
+            nn.Conv3d(mid_channels, mid_channels // 2, kernel_size=3, padding=1, bias=False),
+            nn.GroupNorm(8, mid_channels // 2),
+            nn.GELU(),
+        )
+        self.refine_high = nn.Sequential(
+            nn.Conv3d(mid_channels // 2, mid_channels // 2, kernel_size=3, padding=1, bias=False),
+            nn.GroupNorm(8, mid_channels // 2),
+            nn.GELU(),
+            nn.Conv3d(mid_channels // 2, 1, kernel_size=1),
+        )
+
+    def forward(
+        self,
+        per_mod_pyramids: list[list[torch.Tensor]],
+        target_spatial_shape: tuple[int, int, int],
+    ) -> torch.Tensor:
+        f_deep = torch.cat([p[-1] for p in per_mod_pyramids], dim=1)
+        f_mid = torch.cat([p[-2] for p in per_mod_pyramids], dim=1)
+        f_high = torch.cat([p[-3] for p in per_mod_pyramids], dim=1)
+
+        x = self.lat_deep(f_deep)
+        x = F.interpolate(x, size=f_mid.shape[2:], mode="trilinear", align_corners=False)
+        x = self.refine_mid(x + self.lat_mid(f_mid))
+        x = F.interpolate(x, size=f_high.shape[2:], mode="trilinear", align_corners=False)
+        logits = self.refine_high(x + self.lat_high(f_high))
+        if logits.shape[2:] != target_spatial_shape:
+            logits = F.interpolate(
+                logits, size=target_spatial_shape, mode="trilinear", align_corners=False
+            )
+        return logits
+
+
 class MultimodalCrossAttentionNet(nn.Module):
     """
     Full Multi-Modal 3D SegResNet + Cross-Attention Architecture (Chapter 4).
@@ -214,6 +283,7 @@ class MultimodalCrossAttentionNet(nn.Module):
         fusion_mode: FusionMode = "cross_attention",
         use_gating: bool = True,
         n_classes: int = 2,
+        use_aux_seg: bool = False,
     ):
         super().__init__()
         if modalities is None:
@@ -225,6 +295,7 @@ class MultimodalCrossAttentionNet(nn.Module):
         self.fusion_mode = fusion_mode
         self.use_gating = use_gating
         self.fusion_dim = fusion_dim
+        self.use_aux_seg = use_aux_seg
 
         # ── 4.2 : 3D SegResNet Encoders (Model-U vs Model-S) ─────────────────
         if shared_weights:
@@ -333,9 +404,20 @@ class MultimodalCrossAttentionNet(nn.Module):
             nn.Linear(fusion_dim, n_classes),
         )
 
+        # ── Optional Auxiliary 3D Lesion Segmentation Head ───────────────────
+        if use_aux_seg:
+            self.aux_seg_head: AuxLesionSegHead3D | None = AuxLesionSegHead3D(
+                n_modalities=self.n_modalities,
+                init_filters=init_filters,
+                n_stages=len(blocks_down),
+            )
+        else:
+            self.aux_seg_head = None
+
         # Stored on each forward pass for XAI / analysis
         self.last_gate_weights: torch.Tensor | None = None
         self.last_feature_maps: dict[str, torch.Tensor] = {}
+        self.last_seg_logits: torch.Tensor | None = None
 
     def encode_modalities(self, x: torch.Tensor) -> list[torch.Tensor]:
         """
@@ -349,6 +431,7 @@ class MultimodalCrossAttentionNet(nn.Module):
             )
 
         tokens: list[torch.Tensor] = []
+        pyramids: list[list[torch.Tensor]] = []
         self.last_feature_maps = {}
         for idx, modality in enumerate(self.modalities):
             x_mod = x[:, idx : idx + 1, ...]  # [B, 1, D, H, W]
@@ -356,8 +439,15 @@ class MultimodalCrossAttentionNet(nn.Module):
             h_mod = enc(x_mod)  # [B, encoder_dim]
             if enc.last_feature_map is not None:
                 self.last_feature_maps[modality] = enc.last_feature_map
+            if self.aux_seg_head is not None:
+                pyramids.append(list(enc.intermediate_feature_maps))
             t_mod = self.img_projections[modality](h_mod)  # [B, fusion_dim]
             tokens.append(t_mod)
+
+        if self.aux_seg_head is not None:
+            self.last_seg_logits = self.aux_seg_head(pyramids, tuple(x.shape[2:]))
+        else:
+            self.last_seg_logits = None
         return tokens
 
     def forward(

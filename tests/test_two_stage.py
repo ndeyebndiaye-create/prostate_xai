@@ -120,6 +120,6 @@ def test_two_stage_yaml_configs_valid():
     ):
         cfg = yaml.safe_load(Path(rel).read_text())
         assert cfg["target_shape"] == [128, 128, 20]
-        assert cfg["held_out_ratio"] == 0.20
+        assert cfg["held_out_ratio"] == 0.0
         assert cfg["inner_val_ratio"] == 0.15
-        assert cfg["stratify_by_center"] is True
+        assert cfg["stratify_by_center"] is False

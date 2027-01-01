@@ -119,6 +119,29 @@ def _compute_loss(
     return criterion(outputs, labels)
 
 
+def _compute_aux_seg_loss(
+    seg_logits: torch.Tensor,
+    lesion_masks: torch.Tensor,
+    pos_weight: float = 10.0,
+) -> torch.Tensor:
+    """
+    Combined weighted-BCE + Soft-Dice loss in float32 for sparse 3D prostate
+    lesion masks (`[B, 1, D, H, W]`).
+    """
+    logits_f = seg_logits.float()
+    targets_f = lesion_masks.float()
+    pw = torch.tensor(pos_weight, device=logits_f.device, dtype=torch.float32)
+    bce = nn.functional.binary_cross_entropy_with_logits(
+        logits_f, targets_f, pos_weight=pw
+    )
+    probs = torch.sigmoid(logits_f)
+    dims = (1, 2, 3, 4)
+    inter = (probs * targets_f).sum(dim=dims)
+    denom = probs.sum(dim=dims) + targets_f.sum(dim=dims)
+    dice_loss = 1.0 - ((2.0 * inter + 1.0) / (denom + 1.0)).mean()
+    return 0.5 * bce + 0.5 * dice_loss
+
+
 def load_pretrained_image_encoders(
     model: nn.Module,
     ckpt_path: str | Path,
@@ -213,6 +236,7 @@ def train_one_fold(
     lr_clinical: float | None = None,
     aux_img_loss_weight: float = 0.0,
     aux_clin_loss_weight: float = 0.0,
+    aux_seg_loss_weight: float = 0.0,
     freeze_encoders_epochs: int = 0,
 ) -> tuple[float, list[float], list[int]]:
     """
@@ -296,7 +320,20 @@ def train_one_fold(
 
         n_batches = len(train_loader)
         for batch_idx, batch in enumerate(train_loader, start=1):
-            if len(batch) == 3:
+            lesion_masks = None
+            if len(batch) == 4:
+                images, clin, labels, lesion_masks = batch
+                images = images.to(device)
+                clin = clin.to(device)
+                labels = labels.to(device)
+                lesion_masks = lesion_masks.to(device)
+            elif len(batch) == 3 and not getattr(model, "use_clinical", False):
+                images, labels, lesion_masks = batch
+                images = images.to(device)
+                clin = None
+                labels = labels.to(device)
+                lesion_masks = lesion_masks.to(device)
+            elif len(batch) == 3:
                 images, clin, labels = batch
                 images = images.to(device)
                 clin = clin.to(device)
@@ -332,6 +369,14 @@ def train_one_fold(
             with torch.amp.autocast("cuda", enabled=use_amp):
                 outputs = model(images, clin=clin, availability_mask=avail_mask)
                 loss = _compute_loss(outputs, labels, criterion, loss_type)
+                if (
+                    aux_seg_loss_weight > 0.0
+                    and lesion_masks is not None
+                    and getattr(model, "last_seg_logits", None) is not None
+                ):
+                    loss = loss + aux_seg_loss_weight * _compute_aux_seg_loss(
+                        model.last_seg_logits, lesion_masks
+                    )
                 # Auxiliary unimodal losses to prevent modality laziness (Step 1 two-stage)
                 if clin is not None and aux_img_loss_weight > 0.0:
                     b_sz, n_mod = images.shape[0], images.shape[1]
@@ -507,9 +552,11 @@ def run_cross_attention_cv(
     lr_clinical: float | None = None,
     aux_img_loss_weight: float = 0.0,
     aux_clin_loss_weight: float = 0.0,
+    aux_seg_loss_weight: float = 0.0,
     freeze_encoders_epochs: int = 0,
     pretrained_encoder_ckpt: str | None = None,
     sync_to_drive: bool = False,
+    folds: list[int] | None = None,
     seed: int = 42,
     config_file: str = "argparse",
 ) -> list[float]:
@@ -569,6 +616,8 @@ def run_cross_attention_cv(
 
     for fold_idx, (train_idx, val_idx) in enumerate(skf.split(patient_ids, cv_strat_keys)):
         fold_num = fold_idx + 1
+        if folds is not None and fold_num not in folds:
+            continue
         print(
             f"\n=== Fold {fold_num}/{n_folds} — {exp_name} ({modality_str}) ==="
         )
@@ -626,6 +675,7 @@ def run_cross_attention_cv(
             target_shape=target_shape,
             align_to_t2w=align_to_t2w,
             clinical_features=train_clin,
+            return_lesion_mask=(aux_seg_loss_weight > 0.0),
         )
         val_ds = PicaiMultimodalDataset(
             DATA_ROOT,
@@ -651,8 +701,8 @@ def run_cross_attention_cv(
                 inner_val_ds,
                 batch_size=batch_size,
                 shuffle=False,
-                num_workers=4,
-                persistent_workers=True,
+                num_workers=2,
+                persistent_workers=False,
                 pin_memory=(device.type == "cuda"),
             )
 
@@ -660,16 +710,16 @@ def run_cross_attention_cv(
             train_ds,
             batch_size=batch_size,
             shuffle=True,
-            num_workers=4,
-            persistent_workers=True,
+            num_workers=2,
+            persistent_workers=False,
             pin_memory=(device.type == "cuda"),
         )
         val_loader = DataLoader(
             val_ds,
             batch_size=batch_size,
             shuffle=False,
-            num_workers=4,
-            persistent_workers=True,
+            num_workers=2,
+            persistent_workers=False,
             pin_memory=(device.type == "cuda"),
         )
 
@@ -687,6 +737,7 @@ def run_cross_attention_cv(
             fusion_mode=fusion_mode,  # type: ignore[arg-type]
             use_gating=use_gating,
             n_classes=2,
+            use_aux_seg=(aux_seg_loss_weight > 0.0),
         ).to(device)
 
         if pretrained_encoder_ckpt:
@@ -728,6 +779,7 @@ def run_cross_attention_cv(
             lr_clinical=lr_clinical,
             aux_img_loss_weight=aux_img_loss_weight,
             aux_clin_loss_weight=aux_clin_loss_weight,
+            aux_seg_loss_weight=aux_seg_loss_weight,
             freeze_encoders_epochs=freeze_encoders_epochs,
         )
         fold_aurocs.append(best_auroc)
@@ -768,7 +820,8 @@ def run_cross_attention_cv(
         "git_hash": git_hash,
         "config_file": config_file,
     }
-    save_results(exp_name, modality_str, fold_aurocs, config)
+    if folds is None or len(fold_aurocs) == n_folds:
+        save_results(exp_name, modality_str, fold_aurocs, config)
     return fold_aurocs
 
 
@@ -833,7 +886,15 @@ if __name__ == "__main__":
     parser.add_argument("--lr_clinical", type=float, default=None)
     parser.add_argument("--aux_img_loss_weight", type=float, default=0.0)
     parser.add_argument("--aux_clin_loss_weight", type=float, default=0.0)
+    parser.add_argument("--aux_seg_loss_weight", type=float, default=0.0)
     parser.add_argument("--freeze_encoders_epochs", type=int, default=0)
+    parser.add_argument(
+        "--folds",
+        nargs="+",
+        type=int,
+        default=None,
+        help="Optional subset of 1-based folds to run (e.g. --folds 1 for a pilot).",
+    )
     parser.add_argument(
         "--pretrained_encoder_ckpt",
         type=str,
@@ -900,9 +961,11 @@ if __name__ == "__main__":
             lr_clinical=args.lr_clinical,
             aux_img_loss_weight=args.aux_img_loss_weight,
             aux_clin_loss_weight=args.aux_clin_loss_weight,
+            aux_seg_loss_weight=args.aux_seg_loss_weight,
             freeze_encoders_epochs=args.freeze_encoders_epochs,
             pretrained_encoder_ckpt=args.pretrained_encoder_ckpt,
             sync_to_drive=bool(args.sync_to_drive),
+            folds=args.folds,
             seed=s,
             config_file=str(args.config) if args.config else "argparse",
         )
