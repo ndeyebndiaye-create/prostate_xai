@@ -1,0 +1,6 @@
+comparison,model_a,model_b,auroc_a,auroc_b,delta_auroc,delong_ci95_low,delong_ci95_high,delong_z,delong_p_raw,boot_ci95_low,boot_ci95_high,delong_p_holm
+TwoStage_vs_Stage1_MRIOnly,phase5_c7_hires_twostage,phase4_segresnet_cross_attention_hires,0.718178,0.548008,0.17017,0.137355,0.202984,10.1639,0.0,0.139476,0.203137,0.0
+TwoStage_vs_M0_LogReg,phase5_c7_hires_twostage,clinical_logreg_n1476,0.718178,0.752406,-0.034228,-0.052854,-0.015603,-3.6018,0.000316,-0.052907,-0.015716,0.000948
+TwoStage_vs_ClinicalMLP,phase5_c7_hires_twostage,clinical_only_mlp_n1476,0.718178,0.755227,-0.037049,-0.0554,-0.018699,-3.9572,7.6e-05,-0.054826,-0.018463,0.000304
+TwoStage_vs_M0_GBoost,phase5_c7_hires_twostage,clinical_gboost_n1476,0.718178,0.737597,-0.019419,-0.039554,0.000716,-1.8903,0.05872,-0.039844,0.001504,0.11744
+ClinicalMLP_vs_M0_LogReg,clinical_only_mlp_n1476,clinical_logreg_n1476,0.755227,0.752406,0.002821,-0.006566,0.012208,0.589,0.555887,-0.006489,0.013039,0.555887

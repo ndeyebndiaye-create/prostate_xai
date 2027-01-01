@@ -328,6 +328,24 @@ models, yet MRI-only inference inside the joint model remained at $0.532$. This 
 triggers early stopping before randomly initialised 3D SegResNet encoders can learn strong
 volumetric representations on $n \approx 802$ training patients.
 
+\paragraph{Complementary two-stage anti-collapse test on the full public PI-CAI cohort ($n = 1{,}476$).}
+To test whether patient-level MRI pre-training alone resolves this bottleneck, we additionally
+evaluated a two-stage protocol on all $n = 1{,}476$ complete public PI-CAI patients
+(\texttt{inner\_val} $= 15\%$): Stage~1 trained the three $128 \times 128 \times 20$ SegResNet
+encoders without clinical inputs ($0.577 \pm 0.042$ five-fold AUROC; $0.548$ OOF), and Stage~2
+loaded all 198 pretrained encoder tensors with a 2-epoch warmup freeze, differential learning
+rates ($\text{lr}_{\text{enc}} = 5\times 10^{-5}$, $\text{lr}_{\text{clin}} = 10^{-5}$,
+$\text{lr}_{\text{fusion}} = 10^{-4}$), $35\%$ clinical dropout, and an auxiliary MRI loss
+($\lambda_{\text{img}} = 0.30$). Stage~2 improved MRI-only inference inside the joint model to
+$0.591 \pm 0.064$ ($0.582$ OOF, versus $0.532$ for \texttt{M8 Hi-Res ModDrop}) and achieved
+the lowest raw calibration error among all deep models ($\text{ECE}_{\text{raw}} = 0.065$,
+$\text{ECE}_{\text{log}} = 0.022$). However, because scratch-trained patient-level MRI encoders
+remained weak ($\approx 0.58$), overall Stage~2 discrimination ($0.741 \pm 0.047$; $0.718$ OOF)
+remained below matched M0 LogReg ($0.752$ OOF, DeLong $p_{\text{Holm}} < 0.001$) and
+\texttt{ClinicalOnlyMLP} ($0.755$ OOF, $p_{\text{Holm}} < 0.001$), confirming that auxiliary
+voxel-level lesion-segmentation supervision or large-scale 3D self-supervised pre-training is
+required to unlock imaging gains over routine clinical biomarkers.
+
 In leave-one-centre-out (LOCO) validation across the three PI-CAI centres (\texttt{RUMC},
 \texttt{ZGT}, \texttt{PCNN}), \texttt{M8 Hi-Res ModDrop} achieved a macro-mean AUROC of $0.704$
 versus $0.738$ for M0 LogReg, slightly outperforming M0 LogReg on the hardest centre

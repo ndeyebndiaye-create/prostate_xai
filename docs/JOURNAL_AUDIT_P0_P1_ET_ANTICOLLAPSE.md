@@ -246,3 +246,56 @@
 5. **Chapitre 5 (Tableaux 5.1, 5.2, 5.3 & Figures)** :
    - Insérer les résultats **DeLong / Bootstrap / Holm / Recalibration logistique / DCA** (`results/statistical_comparisons_delong_holm.csv`, `results/recalibration_comparison.csv`, `results/dca_clinical_utility.csv`), **LOCO (`RUMC`, `ZGT`, `PCNN`)** (`results/robustness_and_loco_table5_2.csv`) et **XAI 5-fold** (`results/p2_xai_5fold_quantitative.csv`).
    - Inclure les figures haute résolution en anglais (`docs/figures/p0_*.png`, `p1_*.png`, `step3_*.png`, `p2_*.png`).
+
+
+---
+
+## Étape 5 — Expérience Two-Stage Anti-Collapse (`Stage 1` IRM seule → `Stage 2` Fusion, cohorte complète `N = 1 476`)
+
+> **Objectif** : Tester empiriquement l'hypothèse issue de l'Étape 3 selon laquelle un pré-entraînement en 2 étapes des 3 encodeurs 3D `SegResNet` (`128×128×20`), suivi d'une fusion avec gel *warmup* (2 epochs), taux d'apprentissage différentiels (`lr_enc = 5e-5`, `lr_clin = 1e-5`, `lr_fusion = 1e-4`), `clinical_dropout = 0.35` et perte auxiliaire IRM (`aux_img_loss_weight = 0.30`), permet de lever la *modality laziness* et d'améliorer la discrimination multimodale.  
+> **Cohorte** : **N = 1 476 patients uniques complets** téléchargés intégralement depuis Zenodo (`fold0–fold4`, `1 051` négatifs, `425` positifs `ISUP ≥ 2`, ratio `2.47:1`), évalués sous protocole sans fuite (`held_out_ratio = 0.0`, `inner_val_ratio = 0.15`, `seed = 42`, *early stopping* sur `inner_val`). Les baselines cliniques (`M0 LogReg`, `M0 GBoost`, `ClinicalOnlyMLP`) ont été ré-évaluées sur exactement les mêmes 1 476 patients et 5 plis (`scripts/evaluate_twostage_n1476.py`).
+
+### 5.1 Résultats 5-Fold CV & Métriques OOF (`N = 1 476`, `results/twostage_n1476_summary.csv`)
+
+| Modèle (`N = 1 476`) | 5-Fold AUROC (Moy ± SD `ddof=1`) | OOF AUROC [IC 95 %] | OOF AUPRC | Spec@90 (OOF) | ECE brut (*eq-freq*) | **ECE Logistique** | Brier Logistique | AURC |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`ClinicalOnlyMLP`** | **`0.7574 ± 0.0420`** | **`0.7552`** `[0.729, 0.782]` | **0.5475** | **0.366** | 0.1114 | **0.0208** | **0.1709** | **0.1429** |
+| **`M0` LogReg** | `0.7543 ± 0.0469` | `0.7524` `[0.726, 0.780]` | 0.5441 | 0.342 | 0.1705 | 0.0380 | 0.1720 | 0.1456 |
+| **`M0` GBoost** | `0.7410 ± 0.0428` | `0.7376` `[0.711, 0.765]` | 0.4996 | 0.343 | **0.0232** | 0.0254 | 0.1773 | 0.1509 |
+| **`Two-Stage` (`phase5_c7_hires_twostage`)** | `0.7412 ± 0.0475` | `0.7182` `[0.691, 0.747]` | 0.4985 | 0.338 | `0.0650` | `0.0225` | 0.1831 | 0.1710 |
+| **`Stage 1` IRM seule (`phase4_segresnet_cross_attention_hires`)** | `0.5766 ± 0.0421` | `0.5480` `[0.516, 0.579]` | 0.3308 | 0.153 | 0.1266 | 0.0480 | 0.2046 | 0.2565 |
+
+*Détail par pli (`outer val` AUROC)* :
+- **`Stage 1` (IRM seule)** : Fold 1 = `0.5799` (ep 27), Fold 2 = `0.5447` (ep 11), Fold 3 = `0.6229` (ep 35), Fold 4 = `0.5244` (ep 11), Fold 5 = `0.6111` (ep 23).
+- **`Stage 2` (`Two-Stage`)** : Fold 1 = `0.7430` (ep 12), Fold 2 = `0.7489` (ep 12), Fold 3 = `0.7593` (ep 30), Fold 4 = `0.6631` (ep 10), Fold 5 = **`0.7914`** (ep 24).
+
+### 5.2 Tests de DeLong appariés + Holm-Bonferroni (`N = 1 476`, `results/twostage_n1476_delong.csv`)
+
+| Comparaison (`N = 1 476`) | OOF AUROC A | OOF AUROC B | $\Delta$ AUROC | IC 95 % DeLong | $p_{\text{raw}}$ | $p_{\text{Holm}}$ | Verdict |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`Two-Stage` vs `Stage 1` (IRM seule)** | 0.7182 | 0.5480 | **+0.1702** | `[+0.1374, +0.2030]` | `< 0.0001` | **`< 0.0001`** | Significatif |
+| **`Two-Stage` vs `M0` LogReg** | 0.7182 | 0.7524 | `-0.0342` | `[-0.0529, -0.0156]` | `0.000316` | **`0.000948`** | Inférieur (`M0` > `Two-Stage`) |
+| **`Two-Stage` vs `ClinicalOnlyMLP`** | 0.7182 | 0.7552 | `-0.0370` | `[-0.0554, -0.0187]` | `0.000076` | **`0.000304`** | Inférieur (`MLP` > `Two-Stage`) |
+| **`Two-Stage` vs `M0` GBoost** | 0.7182 | 0.7376 | `-0.0194` | `[-0.0396, +0.0007]` | `0.0587` | `0.1174` | Non significatif |
+| **`ClinicalOnlyMLP` vs `M0` LogReg** | 0.7552 | 0.7524 | `+0.0028` | `[-0.0066, +0.0122]` | `0.5559` | `0.5559` | Parité |
+
+### 5.3 Stress Test d'Ablation de Modalités sur les 5 Plis (`results/twostage_n1476_ablation_5fold.csv`)
+
+| Condition (`phase5_c7_hires_twostage`, 5 folds) | OOF AUROC (`N = 1 476`) | $\Delta$ OOF vs Clean | Moyenne 5 folds ± SD (`ddof=1`) |
+| :--- | :---: | :---: | :---: |
+| **Référence propre (`clean`)** | `0.7179` | `0.0000` | `0.7413 ± 0.0482` |
+| **Sans `T2W`** (`missing_t2w`) | `0.7187` | `-0.0008` | `0.7419 ± 0.0514` |
+| **Sans `ADC`** (`missing_adc`) | `0.7250` | `-0.0072` | `0.7465 ± 0.0536` |
+| **Sans `HBV`** (`missing_hbv`) | `0.7250` | `-0.0071` | `0.7420 ± 0.0534` |
+| **Sans `CLINICAL` *(IRM seule dans Stage 2)*** | **`0.5816`** | **`+0.1362`** | **`0.5905 ± 0.0645`** |
+
+### 5.4 Conclusions Scientifiques Clés (Étape 5)
+1. **La *modality laziness* est partiellement levée, mais le vrai goulot d'étranglement est la faiblesse du signal IRM 3D *from scratch*** :
+   - L'inférence IRM seule au sein du modèle joint (`missing_clinical`) passe de `0.5316` (`ModDrop`) / `0.5457` (`M8 Hi-Res`) à **`0.5905 ± 0.0645`** en moyenne 5-fold (`0.5816` OOF) — dépassant même le `Stage 1` IRM seul (`0.5766` moy. / `0.5480` OOF). Le mécanisme Two-Stage (warmup + LR différentiels + perte auxiliaire IRM) a donc bien empêché l'effondrement des encodeurs 3D.
+   - En outre, `Two-Stage` obtient la **meilleure calibration native de tous les modèles profonds** (`ECE brut = 0.0650`, et **`0.0225`** après recalibration logistique 2 paramètres).
+2. **Pourquoi l'AUROC globale reste inférieure à `M0 LogReg` (`0.718` vs `0.752` OOF, $p_{\text{Holm}} < 0.001$)** :
+   - Entraîner 3 encodeurs 3D `SegResNet` *from scratch* en `128×128×20` uniquement à partir d'un label binaire patient-level (sans supervision spatiale des masques de lésions) plafonne à `AUROC ≈ 0.58` en Stage 1.
+   - Contraindre le modèle joint (`aux_img_loss_weight = 0.30`, `lr_clin = 1e-5`) à s'appuyer fortement sur des embeddings IRM bruités (`0.58`) pénalise légèrement la discrimination globale par rapport aux biomarqueurs cliniques seuls (`0.755`).
+3. **Verdict définitif pour le Chapitre 5 (Perspectives)** :
+   - La boucle diagnostique est scientifiquement complète : ni le *modality dropout* seul (`Step 3`), ni le pré-entraînement Two-Stage supervisé uniquement au niveau patient (`Step 5`) ne suffisent à dépasser `M0 LogReg` avec des encodeurs 3D initialisés aléatoirement.
+   - Le levier indispensable identifié pour les travaux futurs est le **pré-entraînement 3D à supervision spatiale** (tête auxiliaire de segmentation lésionnelle sur les masques experts PI-CAI ou pré-entraînement auto-supervisé 3D à grande échelle) afin de porter la branche IRM seule au-dessus de `0.75–0.80` avant fusion multimodale.

@@ -26,9 +26,10 @@
   - Tests de DeLong appariés + Bootstrap `B = 2 000` + Holm-Bonferroni + Decision-Curve Analysis (`results/oof_bootstrap_summary.csv`, `results/statistical_comparisons_delong_holm.csv`, `results/recalibration_comparison.csv`, `results/dca_clinical_utility.csv`).
 - [x] **Étape 7 — Explicabilité Quantitative 5-Fold (`H3`, `H4`, Tableau A.1 — P2)**
   - `Grad-CAM++ 3D` par modalité, `Pointing Accuracy` (`human_expert` vs `AI` séparés), `Top-10% Overlap (Precision/Dice)`, `Map-vs-Mask AUC`, `Occlusion Drop`, `Deletion/Insertion AUC`, `Sanity Check` (randomisation des poids Adebayo et al.), `Stability` inter-plis, `SHAP` exact vs `M0 LogReg` (corrélation de rang Spearman), et `MC Dropout` (`T=25`) + `AURC / E-AURC`.
-- [x] **Étape 8 — Séquences Manquantes (*Modality Dropout*) & Généralisation Inter-Centres (`LOCO`)**
+- [x] **Étape 8 — Séquences Manquantes (*Modality Dropout*), Généralisation Inter-Centres (`LOCO`) & Diagnostic Two-Stage Anti-Collapse**
   - Ablation de modalités (`missing_t2w`, `missing_adc`, `missing_hbv`, `missing_clinical`) sur `M8 Hi-Res` vs `M8 Hi-Res ModDrop`.
   - **LOCO exécuté sur les 3 centres PI-CAI** (`RUMC = 0.7664`, `ZGT = 0.7117`, `PCNN = 0.6335` vs `M0 LogReg = 0.7956 / 0.7879 / 0.6297` dans `results/robustness_and_loco_table5_2.csv`).
+  - **Two-Stage Anti-Collapse exécuté sur la cohorte publique complète (`N = 1 476`)** : `Stage 1` IRM seule (`0.5766 ± 0.0421`) → `Stage 2` Fusion (`0.7412 ± 0.0475`, OOF `0.7182`, meilleure calibration native des modèles profonds `ECE brut = 0.0650` / logistique `0.0225`, IRM seule dans le modèle joint remontée à `0.5905 ± 0.0645` vs `0.5316` pour `ModDrop` — `results/twostage_n1476_*.csv`).
 
 ---
 
