@@ -1,0 +1,135 @@
+{
+  "package_version": "auxseg_v1",
+  "created_utc": "2027-01-01T21:51:11.334563+00:00",
+  "git_hash": "7506650",
+  "source_cohort": "PI-CAI public (N=1,476 complete patients, ISUP>=2)",
+  "n_patients": 1476,
+  "prevalence": 0.28794,
+  "preprocessing": {
+    "modalities": [
+      "t2w",
+      "adc",
+      "hbv"
+    ],
+    "target_shape": [
+      128,
+      128,
+      20
+    ],
+    "align_to_t2w": true,
+    "anterior_shift_px": 0,
+    "intensity_norm": "masked_zscore_clip_pm3"
+  },
+  "model_architecture": {
+    "class": "MultimodalCrossAttentionNet",
+    "init_filters": 16,
+    "encoder_dim": 256,
+    "fusion_dim": 128,
+    "num_heads": 4,
+    "num_layers": 2,
+    "ffn_dim": 256,
+    "dropout": 0.15,
+    "shared_weights": false,
+    "use_clinical": false,
+    "fusion_mode": "cross_attention",
+    "use_gating": true,
+    "n_classes": 2,
+    "use_aux_seg": true
+  },
+  "checkpoints_5fold_ensemble": [
+    {
+      "fold": 1,
+      "relative_path": "checkpoints/phase4_segresnet_hires_auxseg/fold_1/best.pt",
+      "sha256": "5365a0305e8bd4f7251a7c95a856f92074a2af4121763383ce661626bf5352fa"
+    },
+    {
+      "fold": 2,
+      "relative_path": "checkpoints/phase4_segresnet_hires_auxseg/fold_2/best.pt",
+      "sha256": "0059409678716bccbba79a30ae09140cec5ce5a3bc511eb9f740d27b5f306b1b"
+    },
+    {
+      "fold": 3,
+      "relative_path": "checkpoints/phase4_segresnet_hires_auxseg/fold_3/best.pt",
+      "sha256": "67a917c4960bad883c511ed845967204d53633c34ac4afd91fa531047c6d85b7"
+    },
+    {
+      "fold": 4,
+      "relative_path": "checkpoints/phase4_segresnet_hires_auxseg/fold_4/best.pt",
+      "sha256": "f02859e83971fbdca3d5dafaee04bc8f8c50d492d0b0f20ea729ea997bcaa330"
+    },
+    {
+      "fold": 5,
+      "relative_path": "checkpoints/phase4_segresnet_hires_auxseg/fold_5/best.pt",
+      "sha256": "fa04696305bd21456c31997d0d23d99d1b0acd4c689ee207a3f148c7664209e2"
+    }
+  ],
+  "clinical_standardization": {
+    "feature_names": [
+      "patient_age",
+      "log_psa",
+      "psad",
+      "prostate_volume"
+    ],
+    "log_psa_eps": 0.001,
+    "imputation_medians": [
+      66.0,
+      2.139006,
+      0.15,
+      57.0
+    ],
+    "mean": [
+      65.575882,
+      2.162606,
+      0.234682,
+      64.677307
+    ],
+    "std": [
+      7.196643,
+      0.739648,
+      0.440237,
+      36.078945
+    ]
+  },
+  "m0_logreg_frozen": {
+    "coef": [
+      0.497487,
+      0.675314,
+      0.031991,
+      -0.888003
+    ],
+    "intercept": -0.213294,
+    "recalibration_logistic": {
+      "slope_a": 0.968289,
+      "intercept_b": -0.893417
+    },
+    "locked_thresholds_recal": {
+      "op1_sens90": 0.160672,
+      "op2_youden": 0.319804
+    },
+    "picai_oof_auroc": 0.752406
+  },
+  "fusion_auxseg_clinical_frozen": {
+    "meta_feature_names": [
+      "logit_m0_logreg",
+      "logit_auxseg_max",
+      "logit_auxseg_p995",
+      "logit_auxseg_cls"
+    ],
+    "coef": [
+      0.78636,
+      0.012578,
+      0.192613,
+      0.222097
+    ],
+    "intercept": 0.062759,
+    "recalibration_logistic": {
+      "slope_a": 0.938298,
+      "intercept_b": -0.88574
+    },
+    "locked_thresholds_recal": {
+      "op1_sens90": 0.152882,
+      "op2_youden": 0.248967
+    },
+    "picai_oof_auroc": 0.776527
+  }
+}
