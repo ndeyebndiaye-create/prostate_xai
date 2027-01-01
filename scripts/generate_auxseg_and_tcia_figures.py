@@ -318,7 +318,78 @@ def make_tcia_figure() -> Path:
     return out_path
 
 
+def make_learning_curves_figure() -> Path:
+    """
+    Generate updated 5-fold epoch-by-epoch learning curves (Train Loss & Validation AUROC,
+    mean ± SD across folds) from `logs/*_fold1..5.csv`.
+    """
+    logs_dir = REPO_ROOT / "logs"
+    specs = [
+        ("phase5_c7_cross_attention_clinical", "M8 Cross-Attention (96²×16)", "#1D3557", "-"),
+        ("phase5_c7_cross_attention_clinical_hires_moddrop", "M8 Hi-Res ModDrop (inner-val)", "#457B9D", "--"),
+        ("phase5_c7_hires_twostage", "Two-Stage C7 Hi-Res (No Seg.)", "#E07A5F", "-."),
+        ("phase4_segresnet_hires_auxseg", "Stage 1 AuxSeg 3D MRI-Only", "#0B6E4F", "-"),
+        ("phase4_segresnet_cross_attention_hires", "Stage 1 3D MRI-Only (No Seg.)", "#8D99AE", ":"),
+    ]
+
+    fig, axes = plt.subplots(1, 2, figsize=(14.0, 5.2))
+    ax_loss, ax_auc = axes
+
+    for prefix, label, color, ls in specs:
+        dfs = []
+        for fold in range(1, 6):
+            p = logs_dir / f"{prefix}_fold{fold}.csv"
+            if p.exists():
+                dfs.append(pd.read_csv(p))
+        if not dfs:
+            continue
+        cat = pd.concat(dfs, ignore_index=True)
+        # Keep epochs where at least 2 folds are still active (early stopping trims tails)
+        counts = cat.groupby("epoch")["fold"].nunique()
+        valid_epochs = counts[counts >= 2].index
+        sub = cat[cat["epoch"].isin(valid_epochs)]
+        grp = sub.groupby("epoch")
+        epochs = grp["train_loss"].mean().index.to_numpy()
+        loss_mean = grp["train_loss"].mean().to_numpy()
+        loss_std = grp["train_loss"].std(ddof=1).fillna(0.0).to_numpy()
+        auc_mean = grp["val_auroc"].mean().to_numpy()
+        auc_std = grp["val_auroc"].std(ddof=1).fillna(0.0).to_numpy()
+
+        lw = 2.4 if "auxseg" in prefix or prefix == "phase5_c7_cross_attention_clinical" else 1.9
+        ax_loss.plot(epochs, loss_mean, color=color, linestyle=ls, linewidth=lw, label=label)
+        ax_loss.fill_between(epochs, loss_mean - loss_std, loss_mean + loss_std, color=color, alpha=0.12)
+
+        ax_auc.plot(epochs, auc_mean, color=color, linestyle=ls, linewidth=lw, label=label)
+        ax_auc.fill_between(epochs, auc_mean - auc_std, auc_mean + auc_std, color=color, alpha=0.12)
+
+    ax_loss.set_xlabel("Training Epoch")
+    ax_loss.set_ylabel("Training Loss (Mean ± SD across Active Folds)")
+    ax_loss.set_title("A. Training Loss Convergence")
+    ax_loss.grid(linestyle=":", alpha=0.5)
+    ax_loss.legend(loc="upper right", fontsize=8.3, frameon=True)
+
+    ax_auc.set_xlabel("Training Epoch")
+    ax_auc.set_ylabel("Validation / Inner-Val AUROC (Mean ± SD)")
+    ax_auc.set_title("B. Validation AUROC Progression (Train → Val)")
+    ax_auc.set_ylim(0.46, 0.84)
+    ax_auc.grid(linestyle=":", alpha=0.5)
+    ax_auc.legend(loc="lower right", fontsize=8.3, frameon=True)
+
+    fig.suptitle(
+        "Five-Fold Epoch-by-Epoch Training & Validation Learning Curves (PI-CAI)",
+        fontsize=13,
+        fontweight="bold",
+        y=0.99,
+    )
+    plt.tight_layout(rect=[0, 0, 1, 0.94])
+    out_path = FIG_DIR / "training_epoch_learning_curves_updated.png"
+    fig.savefig(out_path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    return out_path
+
+
 if __name__ == "__main__":
     p1 = make_auxseg_figure()
     p2 = make_tcia_figure()
-    print(f"Generated:\n  - {p1}\n  - {p2}")
+    p3 = make_learning_curves_figure()
+    print(f"Generated:\n  - {p1}\n  - {p2}\n  - {p3}")
