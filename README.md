@@ -23,18 +23,18 @@ Where that path actually points on your machine is set once, in `.env`
 - [x] Step 2 — Unimodal baselines completed (5-fold CV, 1,180 patients): T2W (`0.6917 ± 0.0410`), ADC (`0.6405 ± 0.0353`), HBV (`0.6167 ± 0.0205`)
 - [x] Step 3 — Simple multimodal fusion baseline completed (early concatenation, `configs/phase3_fusion_simple.yaml`: AUROC `0.6708 ± 0.0364`)
 - [x] Step 4 — Proposed architecture implemented: per-modality 3D `SegResNet` encoders + `SimpleITK` physical-space alignment + cross-attention & modality gating (`configs/phase4_cross_attention.yaml`)
-- [x] Step 5 — Clinical variables branch (`ClinicalEncoderMLP` on `[age, log(PSA), PSAD, prostate_volume]`) + bidirectional cross-attention configs C5, C6, C7 ready (`configs/phase5_c*.yaml`)
-- [ ] Step 6 — Grad-CAM++, SHAP, uncertainty estimation
-- [ ] Step 7 — Robustness / domain-shift experiments
-- [ ] Step 8 — Storage layer (Qdrant + PostgreSQL) and API — only once a
-      trained model actually produces embeddings/predictions worth storing
+- [x] Step 5 — Clinical variables branch (`ClinicalEncoderMLP` on `[age, log(PSA), PSAD, prostate_volume]`) + bidirectional cross-attention configs C5, C6, C7, Hi-Res, and ModDrop completed (13 models evaluated on identical 5-fold splits + P0/P1 statistical suite: DeLong, Bootstrap, Holm, 2-param logistic recalibration, DCA)
+- [x] Step 6 — 5-fold quantitative XAI & uncertainty completed (per-modality 3D Grad-CAM++, human vs AI masks, Deletion/Insertion, Adebayo sanity check, exact clinical SHAP vs M0 LogReg, MC Dropout abstention & AURC)
+- [x] Step 7 — Modality ablation & Leave-One-Centre-Out (LOCO: `RUMC`, `ZGT`, `PCNN`) completed; Two-Stage Anti-Collapse (`configs/phase4_cross_attention_hires.yaml` → `configs/phase5_c7_hires_twostage.yaml`) implemented and ready to train
+- [ ] Step 8 — External TCIA / Senegalese validation & storage layer (Qdrant + PostgreSQL + API) — future work after Two-Stage validation
 
 ## Documentation & Guides de Référence
 
-- 🗺️ **[Feuille de Route, Concordance Rédaction-Code & Progression](docs/FEUILLE_DE_ROUTE_ET_PROGRESSION.md)** : Suivi détaillé de toutes les étapes accomplies, concordance chapitre par chapitre avec le manuscrit de thèse (Chapitres 1 à 5) et plan d'action complet pour la suite (sur **PI-CAI** exclusivement).
-- 📖 **[Guide Complet d'Exécution et Reproduction (Local / Serveur)](docs/GUIDE_COMPLET_EXECUTION_ET_REPRODUCTION.md)** : Instructions détaillées pas à pas pour installer, lancer les visualisations et exécuter les entraînements sur n'importe quel ordinateur ou serveur sans RunPod.
-- 📓 **[Journal de Bord des Expérimentations](docs/JOURNAL_DE_BORD_EXPERIMENTATIONS.md)** : Registre chronologique de la thèse avec protocoles, métriques AUROC obtenues et décisions pour les étapes suivantes.
-- 📊 **[Rapport Visuel EDA & Résultats](docs/EDA_AND_PIPELINE_GUIDE.md)** : Synthèse des distributions statistiques, affichage des coupes IRM axiales et courbes d'entraînement.
+- 🧪 **[Journal d'Audit P0 / P1 / Step 3 / P2](docs/JOURNAL_AUDIT_P0_P1_ET_ANTICOLLAPSE.md)** : Synthèse de référence la plus récente (13 modèles, DeLong/Holm, recalibration, DCA, LOCO, XAI 5-fold).
+- 📝 **[Patch LaTeX prêt à coller pour le manuscrit](docs/THESIS_LATEX_PATCH_READY_TO_PASTE.tex)** : Mises à jour consolidées (Abstract, Chap. 3–5, Annexe A.1, 5 figures 300 DPI en anglais).
+- 🗺️ **[Feuille de Route, Concordance Rédaction-Code & Progression](docs/FEUILLE_DE_ROUTE_ET_PROGRESSION.md)** : Suivi détaillé de toutes les étapes accomplies et correspondance `M0–M8`.
+- 📖 **[Guide Complet d'Exécution et Reproduction (Local / Serveur)](docs/GUIDE_COMPLET_EXECUTION_ET_REPRODUCTION.md)** : Instructions pas à pas pour installer, lancer les visualisations et exécuter les entraînements.
+- 📓 **[Journal de Bord des Expérimentations (Archive Phase 0–1)](docs/JOURNAL_DE_BORD_EXPERIMENTATIONS.md)** & **[Rapport Visuel EDA](docs/EDA_AND_PIPELINE_GUIDE.md)** : Historique initial et distributions statistiques.
 
 ## Quick Start (Exécution Locale)
 
@@ -47,7 +47,7 @@ source .venv/bin/activate        # Windows : .venv\Scripts\activate
 pip install --upgrade pip
 pip install -r requirements.txt
 
-# 3. Lancer la suite de tests unitaires (48 tests, 100% synthétiques)
+# 3. Lancer la suite de tests unitaires (85+ tests, 100% synthétiques)
 pytest tests/ -v
 
 # 4. Générer les visualisations graphiques

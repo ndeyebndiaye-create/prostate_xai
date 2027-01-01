@@ -40,7 +40,7 @@ clinical_dropout_prob: 0.35
 aux_img_loss_weight: 0.30
 aux_clin_loss_weight: 0.0
 freeze_encoders_epochs: 2
-pretrained_encoder_ckpt: checkpoints/phase4_segresnet_cross_attention_hires/fold{fold}/best.pt
+pretrained_encoder_ckpt: checkpoints/phase4_segresnet_cross_attention_hires/fold_{fold}/best.pt
 stratify_by_center: true
 held_out_ratio: 0.20
 inner_val_ratio: 0.15

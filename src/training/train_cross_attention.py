@@ -693,6 +693,12 @@ def run_cross_attention_cv(
             resolved_ckpt = pretrained_encoder_ckpt.format(fold=fold_num, seed=seed)
             ckpt_file = Path(resolved_ckpt)
             if not ckpt_file.exists():
+                from src.utils.checkpointing import OUTPUT_ROOT
+
+                alt_ckpt = OUTPUT_ROOT / resolved_ckpt
+                if alt_ckpt.exists():
+                    ckpt_file = alt_ckpt
+            if not ckpt_file.exists():
                 raise FileNotFoundError(
                     f"Pretrained Stage 1 encoder checkpoint not found: {ckpt_file}"
                 )
