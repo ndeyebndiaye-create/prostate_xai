@@ -10,6 +10,8 @@
 %   3. step3_anticollapse_and_loco.png
 %   4. p2_xai_localization_and_faithfulness.png
 %   5. p2_shap_m0_and_mc_aurc.png  (replaces current Figure 4.5 on p. 41)
+%   6. step5_6_twostage_and_auxseg_breakthrough.png
+%   7. step7_tcia_zero_shot_external.png
 %
 % Note on BibTeX keys: verify \citep{efron1993bootstrap}, \citep{delong1988comparing},
 % and \citep{holm1979simple} against your .bib file; petsiuk2018rise and
@@ -360,7 +362,14 @@ five-fold, 95\% CI $[0.750, 0.802]$), significantly outperforming matched M0 Log
 $\Delta = +0.024$, 95\% DeLong CI $[+0.009, +0.039]$, $p_{\text{Holm}} = 0.0024$, supporting
 \textbf{H1}), raising OP1 specificity at 90\% sensitivity from $34.2\%$ to $42.0\%$ ($+7.8$
 percentage points), and achieving the lowest selective risk ($\mathrm{AURC} = 0.130$,
-$\mathrm{ECE}_{\text{log}} = 0.024$).
+$\mathrm{ECE}_{\text{log}} = 0.024$; Figure~\ref{fig:auxseg_h1_h3}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{docs/figures/step5_6_twostage_and_auxseg_breakthrough.png}
+\caption{Full public PI-CAI ($n = 1{,}476$, five-fold CV): pooled OOF AUROC forest plot showing that auxiliary 3D lesion segmentation supervision (\texttt{AuxLesionSegHead3D}) unlocks statistically significant multimodal gains over M0 LogReg ($\Delta = +0.0241$, $p_{\text{Holm}} = 0.0024$, H1; left), alongside OP1 specificity gains ($+7.8$ percentage points) and 3D focal lesion Dice ($40.1\%$ vs.\ $2.6\%$ weakly supervised Grad-CAM++, H3; right).}
+\label{fig:auxseg_h1_h3}
+\end{figure}
 
 In leave-one-centre-out (LOCO) validation across the three PI-CAI centres (\texttt{RUMC},
 \texttt{ZGT}, \texttt{PCNN}), \texttt{M8 Hi-Res ModDrop} achieved a macro-mean AUROC of $0.704$
@@ -482,8 +491,16 @@ $[0.723, 0.789]$, $\text{AUPRC} = 0.799$) versus $0.749$ ($[0.716, 0.781]$) for 
 M0 LogReg (paired DeLong $\Delta = +0.007$, $p = 0.272$), achieving $87.7\%$ sensitivity and
 $42.2\%$ specificity ($+2.7$ percentage points over M0) at the frozen OP1 threshold while
 exposing the expected prevalence-driven calibration shift ($\mathrm{ECE} = 0.27$--$0.30$ due to
-the $28.8\% \to 58.0\%$ prior shift). Zero-shot testing on the Senegalese cohort remains the
-final stage once data access and ethics approvals are finalised.
+the $28.8\% \to 58.0\%$ prior shift, reduced analytically to $\mathrm{ECE} = 0.065$ via Bayes
+prior-odds intercept adjustment; Figure~\ref{fig:tcia_external}). Zero-shot testing on the
+Senegalese cohort remains the final stage once data access and ethics approvals are finalised.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{docs/figures/step7_tcia_zero_shot_external.png}
+\caption{Strict zero-shot external validation on the independent UCLA TCIA \texttt{Prostate-MRI-US-Biopsy} cohort ($n = 796$ complete patients): ROC curves with locked PI-CAI OP1 operating points (left), reliability diagram illustrating the $28.8\% \to 58.0\%$ prior probability shift and analytical Bayes intercept correction (centre), and external Decision-Curve Analysis (right).}
+\label{fig:tcia_external}
+\end{figure}
 
 % --- 4B. Replace Section 4.6.5 (Summary, pp. 42-43) with: ---
 Five conclusions emerge from this study on $n = 1{,}180$ complete PI-CAI patients. First, T2W
