@@ -339,3 +339,23 @@
 1. **Validation formelle de `H1` ($p_{\text{Holm}} = 0.0024$)** : dès que les encodeurs 3D `SegResNet` reçoivent une supervision lésionnelle dense (`AuxLesionSegHead3D`), l'IRM seule bondit de **`+0.157` AUROC** (`0.548 → 0.705`), et sa fusion hors-échantillon avec les 4 variables cliniques surpasse **statistiquement** `M0 LogReg` (**`0.7765` vs `0.7524`**, $\Delta = +0.0241$, $p_{\text{Holm}} = 0.0024$) tout en réduisant de moitié la variance inter-plis (`SD = 0.0257` vs `0.0469`).
 2. **Impact clinique direct à 90 % de sensibilité (OP1)** : la spécificité grimpe de **`34.15 %` (`M0 LogReg`) à `41.97 %` (`+7.82` points)**, l'ECE logistique tombe à **`0.0242`** et l'AURC atteint **`0.1303`** (meilleur risque sélectif de toute l'étude).
 3. **Validation de la localisation focale 3D (`H3`)** : le Dice 3D sur les 379 masques positifs non nuls atteint **`0.4011`** (contre `0.005–0.043` en Grad-CAM++ faiblement supervisé), démontrant que la supervision auxiliaire lésionnelle résout simultanément le goulot d'étranglement de discrimination (`H1`) et d'explicabilité spatiale (`H3`).
+
+
+---
+
+## Étape 7 — Validation Externe *Zero-Shot* sur TCIA `Prostate-MRI-US-Biopsy` (`N = 796` patients UCLA)
+
+> **Protocole strict anti-fuite (*Freeze Package v1*)** : Aucun ré-entraînement, aucun ré-ajustement des statistiques cliniques, de la recalibration logistique ni des seuils OP1/OP2. Les 5 checkpoints gelés `phase4_segresnet_hires_auxseg/fold_{1..5}/best.pt` (vérifiés par empreinte SHA-256 via `results/freeze_package_auxseg_v1.json`) sont inférés en ensemble 5-fold *zero-shot* sur **N = 796 patients complets** (`T2W + ADC + HBV` + `Age` + `PSA` + `Volume` + `PSAD` + biopsie `ISUP ≥ 2`, zéro chevauchement avec PI-CAI) issus de la collection publique TCIA/IDC `Prostate-MRI-US-Biopsy` (UCLA, États-Unis ; `462` csPCa [`58,0 %`] / `334` non-csPCa).
+
+### 7.1 Résultats Externes *Zero-Shot* (`results/external_tcia_prostate_mri_us_biopsy_summary.csv` & `_delong.csv`)
+
+| Modèle gelé (`N = 796` TCIA, *Zero-Shot*) | **AUROC [IC 95 %]** | AUPRC | Seuil OP1 gelé | **OP1 Sens.** | **OP1 Spec.** | Biopsies évitées / 100 | OP2 Sens. / Spec. | ECE (*eq-freq*) | Brier |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`Fusion AuxSeg 3D + Clinique`** *(gelé)* | **`0.7560`** `[0.723, 0.789]` | **`0.7989`** | `0.153` | `0.8766` | **`0.4222`** | **`24.87`** | **`0.6494`** / `0.7335` | `0.3032` | `0.2975` |
+| **`M0 LogReg`** *(gelé)* | `0.7490` `[0.716, 0.781]` | `0.7970` | `0.161` | `0.8874` | `0.3952` | `23.12` | `0.5671` / **`0.7904`** | `0.2720` | `0.2784` |
+
+- **Test de DeLong apparié externe (`Fusion` vs `M0 LogReg`)** : $\Delta\text{AUROC} = \mathbf{+0.0070}$ (`IC 95 % [-0.0055, +0.0195]`, $p = 0.2719$).
+
+### 7.2 Enseignements Cliniques & Méthodologiques Majeurs (Étape 7)
+1. **Robustesse trans-atlantique de la discrimination** : malgré un changement complet d'institution, de protocole d'acquisition IRM (UCLA, USA vs 3 centres néerlandais) et un doublement de la prévalence (`28,8 %` PI-CAI → `58,0 %` TCIA), la fusion `AuxSeg 3D + Clinique` conserve **`AUROC = 0.7560`** (baisse de seulement `-0.0205` vs `0.7765` sur PI-CAI) et reste directionnellement au-dessus de `M0 LogReg` (`+0.0070` AUROC, `+2.7` pts de spécificité à OP1, `+8.2` pts de sensibilité à OP2).
+2. **Preuve empirique du *Prior Probability Shift* sur la calibration** : l'ECE passe de `0.024` (PI-CAI) à `0.272–0.303` sur TCIA pour **les deux modèles**, conséquence mathématique directe du passage de la prévalence de `28,8 %` à `58,0 %` ($\Delta\text{log-odds} \approx +1.23$). Cela démontre concrètement qu'avant tout déploiement clinique dans un nouveau centre (notamment en Afrique / cohorte sénégalaise), une **recalibration locale de l'intercept** sur la prévalence du site est indispensable même lorsque la discrimination et les seuils OP1 transfèrent solidement.

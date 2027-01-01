@@ -34,6 +34,10 @@
   - **IRM seule (`p99.5` focal)** : `0.7050` OOF (`+0.1570` vs Stage 1 sans seg., DeLong $p_{\text{Holm}} < 0.0001$) + **Dice 3D lésionnel = `0.4011 ± 0.2836`** (`n = 379` masques positifs).
   - **Fusion Multimodale `AuxSeg 3D + Clinique` (OOF sans fuite)** : **`0.7765` OOF** (`0.7775 ± 0.0257` 5-fold) vs `M0 LogReg` (`0.7524` OOF) → **$\Delta = +0.0241$**, **`p_Holm = 0.0024`** (**H1 validée !**), `Spec@90 = 41.97 %` (`+7.82` pts vs `M0 LogReg`), `ECE log = 0.0242`, `AURC = 0.1303` (`results/auxseg_n1476_*.csv`).
 
+- [x] **Étape 10 — Validation Externe *Zero-Shot* sur TCIA `Prostate-MRI-US-Biopsy` (`N = 796` patients UCLA, Freeze Package v1)**
+  - Inférence 5-fold ensemble strictement *zero-shot* (poids, standardisation clinique, recalibration `(a,b)` et seuils OP1/OP2 gelés sur PI-CAI, zéro chevauchement).
+  - **`Fusion AuxSeg 3D + Clinique` (gelé)** : **`AUROC = 0.7560`** `[0.723, 0.789]` (vs `M0 LogReg = 0.7490`, DeLong $\Delta = +0.0070$, $p = 0.272$), `OP1 Sens = 87.7 %`, **`OP1 Spec = 42.2 %`** (`+2.7` pts vs `M0`), `AUPRC = 0.7989`, mettant en évidence le *prior shift* de prévalence (`28.8 % → 58.0 %`, `ECE = 0.27–0.30`) (`results/external_tcia_prostate_mri_us_biopsy_*.csv`).
+
 ---
 
 ## 2. Table de Correspondance Unifiée (`M0–M8` ↔ Identifiants du Code)

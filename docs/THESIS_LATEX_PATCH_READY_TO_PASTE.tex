@@ -472,9 +472,18 @@ Predictive entropy consistently outperforms MC variance as a selective-risk scor
 Leave-one-centre-out (LOCO) validation across the three PI-CAI centres (\texttt{RUMC},
 \texttt{ZGT}, \texttt{PCNN}) was completed using the leak-free inner-validation protocol
 (Table~\ref{tab:stress_loco}), yielding a macro-mean AUROC of $0.704$ for
-\texttt{M8 Hi-Res ModDrop} versus $0.738$ for M0 LogReg. External evaluation on an independent
-TCIA cohort and zero-shot testing on the Senegalese cohort remain the next stages once data
-access and ethics approvals are finalised.
+\texttt{M8 Hi-Res ModDrop} versus $0.738$ for M0 LogReg. In addition, strict zero-shot
+external validation of the frozen \texttt{AuxSeg 3D + Clinical} package (v1, SHA-256 verified
+five-fold ensemble with frozen PI-CAI standardisation, logistic recalibration, and OP1/OP2
+thresholds) was performed on $n = 796$ complete patients from the independent UCLA TCIA
+\texttt{Prostate-MRI-US-Biopsy} collection (462 csPCa, $58.0\%$ prevalence, zero overlap with
+PI-CAI): the frozen multimodal model retained an AUROC of \textbf{0.756} (95\% CI
+$[0.723, 0.789]$, $\text{AUPRC} = 0.799$) versus $0.749$ ($[0.716, 0.781]$) for frozen
+M0 LogReg (paired DeLong $\Delta = +0.007$, $p = 0.272$), achieving $87.7\%$ sensitivity and
+$42.2\%$ specificity ($+2.7$ percentage points over M0) at the frozen OP1 threshold while
+exposing the expected prevalence-driven calibration shift ($\mathrm{ECE} = 0.27$--$0.30$ due to
+the $28.8\% \to 58.0\%$ prior shift). Zero-shot testing on the Senegalese cohort remains the
+final stage once data access and ethics approvals are finalised.
 
 % --- 4B. Replace Section 4.6.5 (Summary, pp. 42-43) with: ---
 Five conclusions emerge from this study on $n = 1{,}180$ complete PI-CAI patients. First, T2W

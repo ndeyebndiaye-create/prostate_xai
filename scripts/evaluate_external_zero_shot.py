@@ -36,7 +36,7 @@ from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_s
 from src.data.preprocessing import load_and_normalize_volume
 from src.models.cross_attention_fusion import MultimodalCrossAttentionNet
 from src.utils.calibration_metrics import (
-    compute_clinical_metrics_at_threshold,
+    compute_clinical_and_calibration_metrics,
     compute_expected_calibration_error,
 )
 from src.utils.statistical_analysis import (
@@ -237,8 +237,8 @@ def run_zero_shot_external(
         ci = bootstrap_metric_ci(y_true, probs, roc_auc_score, n_bootstrap=2000, seed=42)
         op1_t = float(cfg["locked_thresholds_recal"]["op1_sens90"])
         op2_t = float(cfg["locked_thresholds_recal"]["op2_youden"])
-        op1 = compute_clinical_metrics_at_threshold(y_true, probs, op1_t)
-        op2 = compute_clinical_metrics_at_threshold(y_true, probs, op2_t)
+        op1 = compute_clinical_and_calibration_metrics(y_true, probs, threshold=op1_t)
+        op2 = compute_clinical_and_calibration_metrics(y_true, probs, threshold=op2_t)
         util = compute_clinical_utility_metrics(y_true, probs, threshold=op1_t)
         rc = compute_risk_coverage_and_aurc(y_true, probs)
         eval_rows.append(
